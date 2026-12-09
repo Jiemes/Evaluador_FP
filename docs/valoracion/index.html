@@ -1,0 +1,147 @@
+<!doctype html>
+<html lang="es-AR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <meta name="description" content="Herramienta de la comisión para valorar títulos y antecedentes con la grilla del Anexo VIII.">
+  <title>Evaluador de títulos y antecedentes</title>
+  <link rel="stylesheet" href="./styles.css">
+  <script type="module" src="./app.mjs"></script>
+</head>
+<body>
+  <header class="site-header">
+    <div class="header-inner">
+      <a class="brand" href="#evaluacion">
+        <span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M2.5 9 12 4l9.5 5-9.5 5L2.5 9Zm3.5 2v5c3.9 3 8.1 3 12 0v-5m3.5-2v6" /></svg></span>
+        <span>Evaluador de antecedentes<small>Formación Profesional</small></span>
+      </a>
+      <nav aria-label="Navegación principal">
+        <a href="#evaluacion" data-tab="evaluacion">Evaluación</a>
+        <a href="#aspirantes" data-tab="aspirantes">Aspirantes <span id="nav-count" class="nav-count">0</span></a>
+      </nav>
+      <a class="source-link" href="https://drive.google.com/file/d/1OgHgTUiHVtsKw7_pP-cWSadxTTCpodZe/view?usp=drive_link" target="_blank" rel="noopener noreferrer">
+        <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-9Zm0 0v7h6M8 14h8m-8 3h6"/></svg>
+        Anexo VIII <span aria-hidden="true">↗</span>
+      </a>
+    </div>
+  </header>
+
+  <main class="shell">
+    <div id="evaluation">
+      <div class="page-heading">
+        <div>
+          <p class="eyebrow"><span></span> Comisión evaluadora</p>
+          <h1>Valoración de títulos<br class="desktop-break"> y antecedentes</h1>
+          <p>Revisá la documentación y calculá el puntaje según el Anexo VIII.</p>
+        </div>
+        <button type="button" class="button secondary" data-action="demo">Cargar ejemplo</button>
+      </div>
+
+      <div class="workspace">
+        <div class="column">
+          <section class="panel" aria-labelledby="applicant-title">
+            <div class="section-head">
+              <span class="section-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="3"/><path d="M5 20v-2a5 5 0 0 1 5-5h4a5 5 0 0 1 5 5v2"/></svg></span>
+              <div><h2 id="applicant-title">Datos del aspirante</h2><p>Identificación y espacio curricular de la convocatoria.</p></div>
+            </div>
+            <form id="details-form" class="details-grid" autocomplete="off">
+              <label class="span-two">Apellido y nombre <input name="name" maxlength="120" placeholder="Ej. Pérez, Andrea"></label>
+              <label>DNI <input name="dni" inputmode="numeric" maxlength="12" placeholder="Sin puntos"></label>
+              <label>Fecha de evaluación <input name="date" type="date"></label>
+              <label class="span-two">Establecimiento <input name="school" maxlength="130" placeholder="Nombre o número del establecimiento"></label>
+              <label>Región <input name="region" maxlength="40" placeholder="Ej. 10"></label>
+              <label>Distrito <input name="district" maxlength="80" placeholder="Ej. Mercedes"></label>
+              <label class="span-three">Espacio curricular o módulo <input name="course" maxlength="160" placeholder="Denominación de la convocatoria"></label>
+              <label>Horas reloj / módulos <input name="hours" maxlength="30" placeholder="Ej. 72 h"></label>
+            </form>
+          </section>
+
+          <section class="panel" aria-labelledby="documents-title">
+            <div class="section-head">
+              <span class="section-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/><path d="M12 16v-5m-2 2 2-2 2 2"/></svg></span>
+              <div><h2 id="documents-title">Documentación</h2><p>Importá archivos y revisá los antecedentes que se detecten.</p></div>
+            </div>
+            <div id="drop-area" class="drop-area">
+              <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 16V3m-4 4 4-4 4 4M4 16v4a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-4"/></svg>
+              <strong>Arrastrá los archivos acá</strong>
+              <span>PDF o texto · hasta 35 MB por archivo</span>
+              <button class="button secondary compact" type="button" data-action="files">Elegir archivos</button>
+              <input type="file" id="file-input" accept=".pdf,.txt,application/pdf,text/plain" multiple hidden>
+            </div>
+            <div class="document-tools">
+              <button class="button ghost" type="button" data-action="links">Pegar enlaces de Drive</button>
+              <button class="button ghost" type="button" data-action="paste">Pegar texto</button>
+            </div>
+            <div id="file-list"></div>
+            <div id="link-list"></div>
+            <p id="import-status" class="notice" role="status" hidden></p>
+          </section>
+
+          <section class="panel" aria-labelledby="rubric-title">
+            <div class="section-head with-action">
+              <span class="section-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="16" rx="2"/><path d="M9 5V3h6v2M8 10h8m-8 4h8m-8 4h5"/></svg></span>
+              <div><h2 id="rubric-title">Grilla de valoración</h2><p>Validá las constancias antes de incorporar su puntaje.</p></div>
+              <button type="button" class="button secondary compact" data-action="new-evidence">+ Agregar antecedente</button>
+            </div>
+            <div id="rubric"></div>
+            <label class="notes-label">Observaciones de la comisión<textarea id="notes" rows="3" maxlength="1500" placeholder="Dejá constancia de los criterios aplicados o de la documentación faltante."></textarea></label>
+          </section>
+        </div>
+
+        <aside class="score-column" aria-label="Resumen de la valoración">
+          <section class="score-panel">
+            <div class="score-top">
+              <p class="score-caption"><span></span><span id="score-status">En revisión</span></p>
+              <h2>Puntaje de la evaluación</h2>
+              <div class="score-number"><strong id="score-total">—</strong><span> / 10</span></div>
+              <div class="score-track" aria-hidden="true"><span id="score-progress"></span></div>
+            </div>
+            <div class="score-body">
+              <div id="score-items"></div>
+              <p id="gate" class="gate"></p>
+              <button type="button" class="button primary full" data-action="complete">Registrar revisión</button>
+              <button type="button" class="button secondary full" data-action="print">Imprimir ficha / PDF</button>
+            </div>
+          </section>
+          <p class="local-note"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3m-4 4v3"/></svg> Los archivos se leen en este navegador. Exportá un respaldo desde Aspirantes para retomar el trabajo.</p>
+        </aside>
+      </div>
+    </div>
+
+    <div id="applicants" hidden>
+      <div class="page-heading">
+        <div><p class="eyebrow"><span></span> Comisión evaluadora</p><h1>Aspirantes</h1><p>Consultá las evaluaciones y guardá una copia del trabajo.</p></div>
+        <button class="button primary" type="button" data-action="new">+ Nueva evaluación</button>
+      </div>
+      <section class="panel">
+        <div class="list-toolbar">
+          <label class="search-label">Buscar <input id="search" type="search" placeholder="Nombre, DNI, módulo o distrito"></label>
+          <div class="button-row">
+            <button class="button secondary" type="button" data-action="restore">Importar respaldo</button>
+            <button class="button secondary" type="button" data-action="backup">Guardar respaldo</button>
+            <button class="button secondary" type="button" data-action="csv">Descargar CSV</button>
+          </div>
+          <input id="restore-input" type="file" accept=".json,application/json" hidden>
+        </div>
+        <div class="table-scroll">
+          <table><thead><tr><th>Aspirante</th><th>Espacio curricular</th><th>Distrito</th><th>Estado</th><th>Puntaje</th><th><span class="sr-only">Acción</span></th></tr></thead><tbody id="applicant-rows"></tbody></table>
+        </div>
+      </section>
+    </div>
+
+    <section id="print-sheet" hidden aria-label="Ficha de valoración para imprimir"></section>
+    <footer><span>Formación Profesional · Valoración de títulos y antecedentes</span><a href="https://drive.google.com/file/d/1OgHgTUiHVtsKw7_pP-cWSadxTTCpodZe/view?usp=drive_link" target="_blank" rel="noopener noreferrer">Consultar el Anexo VIII ↗</a></footer>
+  </main>
+
+  <dialog id="modal" aria-labelledby="modal-title">
+    <form id="modal-form" method="dialog">
+      <div class="modal-head"><h2 id="modal-title"></h2><button type="button" class="button icon-only" data-action="close" aria-label="Cerrar">×</button></div>
+      <div id="modal-body"></div>
+      <p id="modal-error" class="notice error" role="alert" hidden></p>
+      <div class="modal-actions"><button class="button secondary" type="button" data-action="close">Cancelar</button><button class="button primary" id="modal-submit" type="submit"></button></div>
+    </form>
+  </dialog>
+  <div id="toast" class="toast" role="status" hidden></div>
+</body>
+</html>

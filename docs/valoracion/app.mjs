@@ -1,0 +1,856 @@
+import { annex, blankRecord, cleanRecord, count, driveLinks, fields, fingerprint, fmt, id, isValid, normalize, rubric, score, statusLabels, suggest, types } from "./rules.mjs";
+
+const $ = selector => document.querySelector(selector);
+const token = "valoracion-fp-anexo-viii-v1";
+const labels = {
+  name: "Apellido y nombre", dni: "DNI", school: "Establecimiento", region: "Región",
+  district: "Distrito", course: "Espacio curricular o módulo", hours: "Horas reloj / módulos", date: "Fecha de evaluación"
+};
+const temp = new Map();
+let records = [];
+let currentId;
+let modalSave;
+let toastTimer;
+let importBusy = false;
+
+function el(tag, content, attributes = {}) {
+  const element = document.createElement(tag);
+  if (content !== undefined && content !== null) element.textContent = content;
+  for (const [key, value] of Object.entries(attributes)) element.setAttribute(key, value);
+  return element;
+}
+
+function button(text, action, classes = "button ghost", details = {}) {
+  return el("button", text, { type: "button", class: classes, "data-action": action, ...details });
+}
+
+function anchor(text, href) {
+  return el("a", text, { href, target: "_blank", rel: "noopener noreferrer" });
+}
+
+const current = () => records.find(record => record.id === currentId);
+const hasContent = record => record.sample || fields.some(field => record[field].trim())
+  || record.notes.trim() || record.docs.length || record.files.length || record.links.length;
+const savedRecords = () => records.filter(hasContent);
+
+function store() {
+  try {
+    sessionStorage.setItem(token, JSON.stringify({ records, currentId }));
+  } catch {
+    toast("No se pudo guardar en la pestaña. Podés descargar un respaldo desde Aspirantes.");
+  }
+}
+
+function toast(message) {
+  const node = $("#toast");
+  node.textContent = message;
+  node.hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { node.hidden = true; }, 4500);
+}
+
+function initial() {
+  try {
+    const session = JSON.parse(sessionStorage.getItem(token));
+    if (Array.isArray(session?.records)) records = session.records.map(cleanRecord).filter(Boolean);
+    currentId = session?.currentId;
+  } catch {
+    records = [];
+  }
+  if (!current()) {
+    if (!records.length) records.push(blankRecord());
+    currentId = records[0].id;
+  }
+}
+
+function openPage(tab) {
+  window.location.hash = tab;
+  page();
+}
+
+function page() {
+  const area = window.location.hash === "#aspirantes" ? "aspirantes" : "evaluacion";
+  $("#evaluation").hidden = area !== "evaluacion";
+  $("#applicants").hidden = area !== "aspirantes";
+  for (const link of document.querySelectorAll("[data-tab]")) {
+    if (link.dataset.tab === area) link.setAttribute("aria-current", "page");
+    else link.removeAttribute("aria-current");
+  }
+  if (area === "aspirantes") renderList();
+}
+
+function newRecord() {
+  const blank = records.find(record => !hasContent(record));
+  const record = blank || blankRecord();
+  if (!blank) records.push(record);
+  currentId = record.id;
+  $("#import-status").hidden = true;
+  store();
+  render();
+  openPage("evaluacion");
+  window.scrollTo({ top: 0 });
+}
+
+function invalidate(record) {
+  record.reviewed = false;
+  store();
+}
+
+function render() {
+  const record = current();
+  if (!record) return;
+  const form = $("#details-form");
+  for (const field of fields) form.elements[field].value = record[field];
+  $("#notes").value = record.notes;
+  renderFiles();
+  renderRubric();
+  renderSummary();
+  if (!$("#applicants").hidden) renderList();
+}
+
+function renderSummary() {
+  const record = current();
+  const result = score(record);
+  $("#nav-count").textContent = savedRecords().length;
+  $("#score-status").textContent = record.reviewed ? "Revisión registrada" : "En revisión";
+  $("#score-total").textContent = result.total === null ? "—" : fmt(result.total);
+  $("#score-progress").style.width = ((result.total ?? 0) * 10) + "%";
+  $("#score-items").replaceChildren(...rubric.map(group => {
+    const line = el("div", null, { class: "score-line" });
+    line.append(el("span", group.name), el("span", fmt(result[group.id]) + " / " + group.max));
+    return line;
+  }));
+  const gate = $("#gate");
+  gate.classList.toggle("ok", Boolean(result.title));
+  if (record.reviewed && !result.title) gate.textContent = "La comisión registró que el título excluyente quedó sin acreditar.";
+  else if (!result.title) gate.textContent = "El puntaje total requiere un título habilitante validado.";
+  else if (result.pending || result.incompleteExperience) gate.textContent = "Título validado. Quedan antecedentes o períodos por revisar.";
+  else gate.textContent = "Título habilitante validado.";
+  $("[data-action=complete]").textContent = record.reviewed ? "Reabrir revisión" : "Registrar revisión";
+}
+
+function documentRows(docs) {
+  const list = el("ul", null, { class: "evidence-list" });
+  for (const doc of docs) {
+    const row = el("li");
+    const label = el("div");
+    label.append(el("strong", doc.label || "Antecedente sin nombre"));
+    const context = [doc.source, doc.page ? "pág. " + doc.page : "", doc.type === "course" && doc.modules ? doc.modules + " módulos" : ""].filter(Boolean);
+    if (context.length) label.append(el("small", context.join(" · ")));
+    const actions = el("div", null, { class: "entry-actions" });
+    const state = isValid(doc) ? "valid" : doc.state === "excluded" ? "excluded" : "pending";
+    actions.append(el("span", statusLabels[state], { class: "badge " + state }));
+    actions.append(button("Revisar", "edit-evidence", "button ghost compact", {
+      "data-id": doc.id, "aria-label": "Revisar " + doc.label
+    }));
+    row.append(label, actions);
+    list.append(row);
+  }
+  return list;
+}
+
+function renderRubric() {
+  const record = current();
+  const result = score(record);
+  const container = $("#rubric");
+  const openRows = new Set([...container.querySelectorAll("details[open]")].map(node => node.dataset.group));
+  const initial = !container.children.length;
+  container.replaceChildren();
+  const unknown = record.docs.filter(doc => doc.type === "unknown");
+  if (unknown.length) {
+    const queue = el("section", null, { class: "rubric-row" });
+    const body = el("div", null, { class: "rubric-body" });
+    body.append(el("p", "Antecedentes sin clasificar"), documentRows(unknown));
+    queue.append(body);
+    container.append(queue);
+  }
+  for (const group of rubric) {
+    const docs = record.docs.filter(doc => types[doc.type]?.group === group.id);
+    const section = el("details", null, { class: "rubric-row", "data-group": group.id });
+    section.open = openRows.has(group.id) || (initial && group.id === "title") || docs.some(doc => doc.state === "pending");
+    const heading = el("summary");
+    heading.append(el("span", group.name), el("span", fmt(result[group.id]) + " / " + group.max, { class: "rubric-points" }));
+    const body = el("div", null, { class: "rubric-body" });
+    body.append(el("p", group.text));
+    if (group.id === "experience") {
+      body.append(el("p", "Cargá los meses netos acreditados en cada ítem, descontando los períodos superpuestos dentro del mismo ítem."));
+      const wrapper = el("div", null, { class: "experience-inputs" });
+      for (const [field, wording] of [["teacherMonths", "Meses netos de docencia"], ["jobMonths", "Meses netos de trabajo profesional"]]) {
+        const label = el("label", wording);
+        const input = el("input", null, { type: "number", min: 0, max: 12000, step: 1, inputmode: "numeric", "data-months": field, placeholder: "0" });
+        input.value = record[field];
+        label.append(input);
+        wrapper.append(label);
+      }
+      body.append(wrapper);
+    }
+    if (docs.length) body.append(documentRows(docs));
+    else body.append(el("p", "Todavía no hay constancias en este rubro."));
+    const defaultType = { title: "degree", training: "postgraduate", course: "course", experience: "teacher" };
+    body.append(button("+ Agregar constancia", "new-evidence", "button ghost compact", { "data-type": defaultType[group.id] }));
+    section.append(heading, body);
+    container.append(section);
+  }
+}
+
+function renderFiles() {
+  const record = current();
+  const files = $("#file-list");
+  const links = $("#link-list");
+  files.replaceChildren();
+  links.replaceChildren();
+  if (record.files.length) {
+    const list = el("div", null, { class: "file-area" });
+    for (const file of record.files) {
+      const row = el("div", null, { class: "file-row" });
+      const left = el("div");
+      left.append(el("strong", file.name), el("small", file.hint || file.state));
+      const actions = el("div", null, { class: "button-row" });
+      row.append(left, actions);
+      if (pdfInputs.has(file.id) && temp.get(file.id)?.some(page => page.scan && !page.ocrTried)) {
+        actions.append(button("Leer escaneos", "ocr", "button secondary compact", { "data-id": file.id }));
+      }
+      if (file.scans && !temp.has(file.id)) left.append(el("small", "Volvé a agregar el PDF para leer los escaneos."));
+      if (temp.get(file.id)?.some(page => page.text.trim())) {
+        actions.append(button("Ver texto", "view-text", "button ghost compact", { "data-id": file.id }));
+      }
+      list.append(row);
+    }
+    files.append(list);
+  }
+  if (record.links.length) {
+    const list = el("div", null, { class: "file-area" });
+    list.append(el("small", "Abrí el enlace con tu cuenta de Drive, descargá los PDF y agregalos arriba."));
+    record.links.forEach((link, index) => {
+      const row = el("div", null, { class: "file-row" });
+      row.append(anchor((link.folder ? "Carpeta" : "Archivo") + " de Drive " + (index + 1), link.url));
+      row.append(button("Quitar", "remove-link", "button ghost compact", { "data-id": link.key }));
+      list.append(row);
+    });
+    links.append(list);
+  }
+}
+
+function rowState(record, result) {
+  if (record.reviewed) return result.title ? "Revisión registrada" : "Título sin acreditar";
+  return result.pending ? "Por revisar" : "En revisión";
+}
+
+function renderList() {
+  const rows = $("#applicant-rows");
+  const query = normalize($("#search").value).trim();
+  const items = savedRecords().filter(record => !query || normalize([record.name, record.dni, record.course, record.district].join(" ")).includes(query));
+  rows.replaceChildren();
+  if (!items.length) {
+    const row = el("tr");
+    row.append(el("td", query ? "No hay coincidencias." : "Todavía no hay evaluaciones cargadas.", { colspan: 6, class: "empty" }));
+    rows.append(row);
+  }
+  for (const record of items) {
+    const result = score(record);
+    const row = el("tr");
+    const name = el("td", record.name || "Sin nombre");
+    if (record.dni || record.sample) name.append(el("small", record.sample ? "Caso ficticio" : "DNI " + record.dni));
+    const status = el("td");
+    status.append(el("span", rowState(record, result), { class: "badge " + (record.reviewed ? result.title ? "valid" : "excluded" : "pending") }));
+    const action = el("td");
+    action.append(button("Abrir", "open-record", "button secondary compact", { "data-id": record.id, "aria-label": "Abrir " + (record.name || "evaluación sin nombre") }));
+    row.append(name, el("td", record.course || "—"), el("td", record.district || "—"), status,
+      el("td", result.total === null ? "—" : fmt(result.total)), action);
+    rows.append(row);
+  }
+}
+
+function modal(title, submitLabel, body, onSave) {
+  $("#modal-title").textContent = title;
+  $("#modal-body").replaceChildren(...body);
+  $("#modal-submit").textContent = submitLabel;
+  $("#modal-error").hidden = true;
+  modalSave = onSave;
+  $("#modal").showModal();
+}
+
+function labeled(name, wording, attributes = {}, value = "", tag = "input") {
+  const label = el("label", wording);
+  const input = el(tag, null, { name, ...attributes });
+  if (input.type === "checkbox") input.checked = Boolean(value);
+  else input.value = value;
+  if (input.type === "checkbox") label.classList.add("check-label");
+  label.append(input);
+  if (input.type === "checkbox") label.prepend(input);
+  return label;
+}
+
+function selectField(name, wording, options, value) {
+  const label = el("label", wording);
+  const input = el("select", null, { name });
+  for (const [key, option] of Object.entries(options)) input.append(el("option", option, { value: key }));
+  input.value = value;
+  label.append(input);
+  return label;
+}
+
+function evidenceDialog(existing, selected) {
+  const record = current();
+  const doc = existing || {
+    id: id(), type: selected || "unknown", fileId: "", source: "", page: null, label: "", note: "", state: "pending",
+    modules: "", verified: false, teaching: false, national: false
+  };
+  const kind = selectField("type", "Rubro del antecedente", Object.fromEntries(Object.entries(types).map(([key, type]) => [key, type.name])), doc.type);
+  const detail = el("p");
+  const fieldsToToggle = {
+    modules: labeled("modules", "Cantidad certificada de módulos", { type: "number", min: 0, max: 12000, step: 1 }, doc.modules),
+    teaching: labeled("teaching", "Se acreditó la capacitación docente.", { type: "checkbox" }, doc.teaching),
+    national: labeled("national", "Se verificó la validez nacional y el encuadre en ETP.", { type: "checkbox" }, doc.national)
+  };
+  function updateFields() {
+    const type = kind.querySelector("select").value;
+    fieldsToToggle.modules.hidden = type !== "course";
+    fieldsToToggle.teaching.hidden = !types[type].teaching;
+    fieldsToToggle.national.hidden = !types[type].national;
+    detail.textContent = rubric.find(group => group.id === types[type].group)?.text || "Elegí un rubro si corresponde valorar el antecedente.";
+  }
+  kind.addEventListener("change", updateFields);
+  updateFields();
+  modal(existing ? "Revisar antecedente" : "Agregar antecedente", "Guardar antecedente", [
+    labeled("label", "Nombre de la constancia", { required: "", maxlength: 180 }, doc.label),
+    kind, detail,
+    labeled("source", "Archivo, enlace o referencia", { maxlength: 200 }, doc.source),
+    labeled("page", "Página (si corresponde)", { type: "number", min: 1, max: 12000, step: 1 }, doc.page || ""),
+    ...Object.values(fieldsToToggle),
+    labeled("verified", "Verifiqué la certificación, la institución emisora y la pertinencia para el módulo.", { type: "checkbox" }, doc.verified),
+    selectField("state", "Estado de revisión", statusLabels, doc.state),
+    labeled("note", "Observaciones", { rows: 2, maxlength: 400 }, doc.note, "textarea")
+  ], data => {
+    const type = data.get("type");
+    const state = data.get("state");
+    const edited = { ...doc, type, state, label: data.get("label").trim(), source: data.get("source").trim(),
+      page: count(data.get("page")) || null, modules: type === "course" ? data.get("modules") : "",
+      note: data.get("note").trim(), verified: data.has("verified"), teaching: Boolean(types[type].teaching && data.has("teaching")),
+      national: Boolean(types[type].national && data.has("national")) };
+    if (!edited.label) return "Ingresá el nombre de la constancia.";
+    if (state === "valid" && !isValid(edited)) {
+      return "Para validar, elegí el rubro y confirmá los requisitos indicados. Un curso debe acreditar más de 30 módulos.";
+    }
+    const index = record.docs.findIndex(item => item.id === edited.id);
+    if (index < 0) record.docs.push(edited);
+    else record.docs[index] = edited;
+    invalidate(record);
+    renderRubric();
+    const section = [...$("#rubric").querySelectorAll("details")].find(row => row.dataset.group === types[type].group);
+    if (section) section.open = true;
+    renderSummary();
+  });
+}
+
+function complete() {
+  const record = current();
+  if (record.reviewed) {
+    invalidate(record);
+    renderSummary();
+    toast("Se reabrió la evaluación.");
+    return;
+  }
+  if (!record.name.trim() || !record.course.trim()) {
+    toast("Completá el nombre del aspirante y el espacio curricular.");
+    $("#details-form").elements[record.name.trim() ? "course" : "name"].focus();
+    return;
+  }
+  if (importBusy) {
+    toast("Esperá a que termine la lectura de documentos.");
+    return;
+  }
+  const result = score(record);
+  if (result.pending || result.incompleteExperience) {
+    toast("Revisá los antecedentes pendientes y completá los meses acreditados donde corresponda.");
+    $("#rubric-title").scrollIntoView({ block: "start" });
+    return;
+  }
+  modal("Registrar revisión", "Confirmar revisión", [
+    el("p", result.title
+      ? "La ficha registrará " + fmt(result.total) + " puntos sobre 10 con los antecedentes validados."
+      : "La ficha registrará el requisito de título como no acreditado y quedará sin puntaje total."),
+    ...(record.files.some(file => file.scans || file.state === "Error de lectura" || file.total > 200)
+      ? [el("p", "Algunas páginas requieren revisión manual. Consultá los originales antes de confirmar.")] : []),
+    labeled("commission", "La comisión revisó el legajo y confirma esta valoración.", { type: "checkbox", required: "" })
+  ], () => {
+    record.reviewed = true;
+    store();
+    renderSummary();
+    toast("Revisión registrada.");
+  });
+}
+
+const pdfInputs = new Map();
+let pdfLibrary;
+let ocrLibrary;
+const localAsset = filename => new URL("./vendor/" + filename, import.meta.url).href;
+
+async function loadPdf(bytes) {
+  pdfLibrary ??= import("./vendor/pdf.min.mjs");
+  const { getDocument, GlobalWorkerOptions } = await pdfLibrary;
+  GlobalWorkerOptions.workerSrc = localAsset("pdf.worker.min.mjs");
+  const loading = getDocument({
+    data: new Uint8Array(bytes.slice(0)), isEvalSupported: false, useSystemFonts: true,
+    standardFontDataUrl: localAsset("standard_fonts/"), wasmUrl: localAsset("wasm/"),
+    cMapUrl: localAsset("cmaps/"), cMapPacked: true
+  });
+  try {
+    return { pdf: await loading.promise, loading };
+  } catch (error) {
+    await loading.destroy().catch(() => {});
+    throw error;
+  }
+}
+
+async function readPdf(bytes) {
+  const { pdf, loading } = await loadPdf(bytes);
+  const pages = [];
+  try {
+    const total = pdf.numPages;
+    for (let number = 1; number <= Math.min(total, 200); number++) {
+      const page = await pdf.getPage(number);
+      const content = await page.getTextContent();
+      const text = content.items.map(item => (item.str || "") + (item.hasEOL ? "\n" : " ")).join("").trim();
+      pages.push({ number, text, scan: text.replace(/\s+/g, "").length < 18 });
+      page.cleanup();
+    }
+    return { pages, total };
+  } finally {
+    await loading.destroy();
+  }
+}
+
+function ingest(record, filename, key, pages, total, isPdf) {
+  if (pages.length) temp.set(key, pages);
+  const additions = suggest(pages.filter(page => !page.scan), filename, key);
+  for (const evidence of additions) {
+    const exists = record.docs.some(doc => doc.fileId === key &&
+      (doc.page === evidence.page || (normalize(doc.label) === normalize(evidence.label) && doc.type === evidence.type)));
+    if (!exists) record.docs.push(evidence);
+  }
+  const scans = pages.filter(page => page.scan).length;
+  const remaining = pages.filter(page => page.scan && !page.ocrTried).length;
+  const unreadable = scans - remaining;
+  const previous = record.files.find(file => file.id === key);
+  const hint = [
+    isPdf ? pages.length + " de " + total + (total === 1 ? " página" : " páginas") : "Texto leído",
+    (pages.length - scans) + " con texto",
+    remaining ? remaining + " para OCR" : "",
+    unreadable ? unreadable + " sin texto legible" : "",
+    record.docs.filter(doc => doc.fileId === key).length + " en la grilla"
+  ].filter(Boolean);
+  if (!isPdf) hint.splice(1, 1);
+  const file = { id: key, name: filename, total, read: pages.length - scans, scans, state: "Leído", hint: hint.join(" · ") };
+  if (previous) Object.assign(previous, file);
+  else record.files.push(file);
+}
+
+async function addFiles(fileList) {
+  const files = [...fileList];
+  if (!files.length || importBusy) return;
+  const record = current();
+  const notice = $("#import-status");
+  importBusy = true;
+  notice.hidden = false;
+  const feedback = [];
+  try {
+    for (const file of files) {
+      notice.textContent = "Leyendo " + file.name + "…";
+      if (file.size > 35 * 1024 * 1024 || !/\.(pdf|txt)$/i.test(file.name)) {
+        feedback.push(file.name + " · formato o tamaño fuera del límite");
+        continue;
+      }
+      let key;
+      try {
+        const bytes = await file.arrayBuffer();
+        const digest = await crypto.subtle.digest("SHA-256", bytes);
+        key = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, "0")).join("");
+        if (record.files.some(item => item.id === key) && temp.has(key)) {
+          feedback.push(file.name + " · ya incorporado");
+          continue;
+        }
+        const isPdf = /\.pdf$/i.test(file.name);
+        const { pages, total } = isPdf ? await readPdf(bytes)
+          : { pages: (await file.text()).slice(0, 800000).split("\f").map((text, index) => ({ text, number: index + 1, scan: false })), total: 0 };
+        if (isPdf && pages.some(page => page.scan)) pdfInputs.set(key, bytes);
+        ingest(record, file.name, key, pages, total, isPdf);
+        invalidate(record);
+      } catch (error) {
+        const summary = error.name === "PasswordException" ? "PDF protegido con contraseña."
+          : "No se pudo leer este archivo. Revisalo manualmente o pegá el texto.";
+        key ??= id();
+        const failed = { id: key, name: file.name, state: "Error de lectura", read: 0, scans: 0, total: 0, hint: summary };
+        const previous = record.files.find(item => item.id === key);
+        if (previous) Object.assign(previous, failed);
+        else record.files.push(failed);
+        feedback.push(file.name + " · " + summary);
+        invalidate(record);
+      }
+    }
+  } finally {
+    importBusy = false;
+    if (record.id === currentId) {
+      notice.textContent = feedback.length ? feedback.join("  |  ") : "Lectura completa. Revisá las sugerencias en la grilla.";
+      renderFiles();
+      renderRubric();
+      renderSummary();
+    } else notice.hidden = true;
+  }
+}
+
+function loadOcr() {
+  ocrLibrary ??= new Promise((resolve, reject) => {
+    const script = el("script", null, { src: localAsset("tesseract.min.js") });
+    script.onload = () => resolve(window.Tesseract);
+    script.onerror = () => {
+      ocrLibrary = null;
+      script.remove();
+      reject(new Error("OCR indisponible"));
+    };
+    document.head.append(script);
+  });
+  return ocrLibrary;
+}
+
+async function runOcr(fileId) {
+  if (importBusy) return;
+  const record = current();
+  const meta = record.files.find(file => file.id === fileId);
+  const pages = temp.get(fileId);
+  const bytes = pdfInputs.get(fileId);
+  if (!meta || !pages || !bytes) return;
+  const work = pages.filter(page => page.scan && !page.ocrTried).slice(0, 12);
+  const notice = $("#import-status");
+  notice.hidden = false;
+  importBusy = true;
+  let worker;
+  let loading;
+  try {
+    notice.textContent = "Preparando el reconocimiento de texto en español…";
+    const Tesseract = await loadOcr();
+    worker = await Tesseract.createWorker("spa", 1, {
+      workerPath: localAsset("worker.min.js"),
+      corePath: localAsset("tesseract-core-lstm.wasm.js"),
+      langPath: localAsset("lang"),
+      workerBlobURL: false, cacheMethod: "none"
+    });
+    const reference = await loadPdf(bytes);
+    const { pdf } = reference;
+    loading = reference.loading;
+    for (let index = 0; index < work.length; index++) {
+      const page = work[index];
+      notice.textContent = "OCR de " + meta.name + " · " + (index + 1) + " de " + work.length;
+      const pdfPage = await pdf.getPage(page.number);
+      const base = pdfPage.getViewport({ scale: 1 });
+      const viewport = pdfPage.getViewport({ scale: Math.min(2.2, 2200 / Math.max(base.width, base.height)) });
+      const canvas = document.createElement("canvas");
+      canvas.width = Math.ceil(viewport.width);
+      canvas.height = Math.ceil(viewport.height);
+      try {
+        await pdfPage.render({ canvas, canvasContext: canvas.getContext("2d"), viewport }).promise;
+        const result = await worker.recognize(canvas);
+        if (result.data.text.trim().length > page.text.trim().length) page.text = result.data.text;
+        page.scan = page.text.replace(/\s+/g, "").length < 18;
+        page.ocrTried = true;
+      } finally {
+        canvas.width = 0;
+        canvas.height = 0;
+        pdfPage.cleanup();
+      }
+    }
+    notice.textContent = "OCR finalizado. Compará las sugerencias con el documento original antes de validarlas.";
+  } catch {
+    notice.textContent = "El OCR no pudo completar la lectura. Podés reintentar o revisar el PDF manualmente.";
+  } finally {
+    if (worker) await worker.terminate().catch(() => {});
+    if (loading) await loading.destroy().catch(() => {});
+    ingest(record, meta.name, fileId, pages, meta.total, true);
+    if (!pages.some(page => page.scan && !page.ocrTried)) pdfInputs.delete(fileId);
+    invalidate(record);
+    importBusy = false;
+    if (record.id === currentId) {
+      renderFiles();
+      renderRubric();
+      renderSummary();
+    } else notice.hidden = true;
+  }
+}
+
+function linksDialog() {
+  const record = current();
+  modal("Agregar enlaces de Drive", "Guardar enlaces", [
+    el("p", "Podés pegar un correo completo o varios enlaces de Google Drive. La herramienta identifica los enlaces de carpetas y archivos."),
+    labeled("links", "Enlaces o texto del correo", { rows: 5, required: "", maxlength: 30000 }, "", "textarea")
+  ], data => {
+    const links = driveLinks(data.get("links"));
+    if (!links.length) return "No encontré un enlace de Google Drive compatible.";
+    let added = 0;
+    for (const link of links) {
+      if (record.links.some(other => other.key === link.key)) continue;
+      record.links.push(link);
+      added++;
+    }
+    invalidate(record);
+    renderFiles();
+    renderSummary();
+    toast(added ? "Enlaces incorporados al legajo." : "Los enlaces ya estaban en el legajo.");
+  });
+}
+
+function pasteDialog() {
+  const record = current();
+  modal("Leer texto de una constancia", "Detectar antecedentes", [
+    labeled("source", "Referencia del documento", { maxlength: 160, placeholder: "Nombre del archivo o constancia" }),
+    labeled("text", "Texto del documento", { rows: 8, required: "", maxlength: 100000 }, "", "textarea")
+  ], data => {
+    const text = data.get("text").trim();
+    if (!text) return "Pegá el texto del documento.";
+    const key = "texto-" + fingerprint(text);
+    if (record.files.some(file => file.id === key) && temp.has(key)) return "Ya se incorporó este contenido.";
+    const source = data.get("source").trim() || "Texto pegado";
+    ingest(record, source, key, text.split("\f").map((page, index) => ({ number: index + 1, text: page, scan: false })), 0, false);
+    invalidate(record);
+    renderFiles();
+    renderRubric();
+    renderSummary();
+    toast("Texto leído. Revisá la grilla de valoración.");
+  });
+}
+
+function showText(fileId) {
+  const source = current().files.find(item => item.id === fileId);
+  const pages = temp.get(fileId);
+  if (!source || !pages) return;
+  const body = pages.filter(page => page.text.trim()).map(page => "Página " + page.number + "\n" + page.text).join("\n\n");
+  modal("Texto de " + source.name, "Listo", [
+    labeled("read", "Texto para revisión", { rows: 12, readonly: "" }, body, "textarea")
+  ], () => {});
+}
+
+function sample() {
+  let record = records.find(item => item.sample);
+  if (!record) {
+    record = Object.assign(blankRecord(), {
+      sample: true, name: "Caso de ejemplo", school: "Centro de Formación Profesional (ficticio)", region: "10",
+      district: "Mercedes", course: "Prácticas de cocina", hours: "72 h"
+    });
+    const docs = [
+      ["Título de Profesorado.txt", "Título oficial de Profesorado en Artes Culinarias."],
+      ["Especialización.txt", "Especialización en Formación Técnica Gastronómica."],
+      ["Curso.txt", "Curso de buenas prácticas de manufactura.\nCarga horaria de 48 módulos."],
+      ["Experiencia profesional.txt", "Constancia laboral de experiencia profesional en el área de Gastronomía.\nSe certifican 72 meses de experiencia."]
+    ];
+    for (const [name, text] of docs) ingest(record, name, "demo-" + fingerprint(text), [{ number: 1, text, scan: false }], 0, false);
+    const placeholder = records.findIndex(candidate => !hasContent(candidate));
+    if (placeholder < 0) records.push(record);
+    else records[placeholder] = record;
+  }
+  currentId = record.id;
+  $("#import-status").hidden = true;
+  store();
+  render();
+  openPage("evaluacion");
+  toast("Caso ficticio cargado con cuatro antecedentes para revisar.");
+}
+
+function download(filename, content, type) {
+  const url = URL.createObjectURL(new Blob([content], { type }));
+  const link = el("a", null, { href: url, download: filename });
+  document.body.append(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 10000);
+}
+
+function backup() {
+  const serialized = JSON.stringify({ format: token, records: savedRecords() }, null, 2);
+  download("respaldo-valoracion-fp.json", serialized, "application/json;charset=utf-8");
+}
+
+async function restore(file) {
+  if (!file) return;
+  try {
+    if (file.size > 15 * 1024 * 1024) throw new Error("large");
+    const incoming = JSON.parse(await file.text());
+    if (incoming.format !== token || !Array.isArray(incoming.records)) throw new Error("invalid");
+    const source = incoming.records.slice(0, 500).map(cleanRecord).filter(Boolean);
+    if (!source.length) {
+      toast("El respaldo no contiene evaluaciones.");
+      return;
+    }
+    const snapshot = ({ id, ...record }) => JSON.stringify(record);
+    const fingerprints = new Set(records.map(snapshot));
+    let added = 0;
+    for (const record of source) {
+      const signature = snapshot(record);
+      if (fingerprints.has(signature)) continue;
+      fingerprints.add(signature);
+      if (records.some(existing => existing.id === record.id)) record.id = id();
+      records.push(record);
+      added++;
+    }
+    store();
+    renderSummary();
+    renderList();
+    toast(added ? "Evaluaciones importadas: " + added + "." : "Las evaluaciones del respaldo ya estaban cargadas.");
+  } catch {
+    toast("Usá un respaldo JSON válido de este evaluador (hasta 15 MB).");
+  }
+}
+
+function csv() {
+  const rows = [[...fields.map(key => labels[key]), ...rubric.map(group => group.name), "Total", "Estado", "Caso ficticio", "Observaciones"]];
+  for (const record of savedRecords()) {
+    const result = score(record);
+    rows.push([...fields.map(key => record[key]), ...rubric.map(group => fmt(result[group.id])),
+      result.total === null ? "" : fmt(result.total), rowState(record, result), record.sample ? "Sí" : "", record.notes]);
+  }
+  const escape = value => {
+    const cell = String(value).replace(/\r\n|\r/g, "\n");
+    const safe = /^(?:[\s\u200b]*[=+\-@]|[\t\r\n])/u.test(cell) ? "'" + cell : cell;
+    return '"' + safe.replaceAll('"', '""') + '"';
+  };
+  download("valoracion-fp.csv", "\ufeff" + rows.map(row => row.map(escape).join(";")).join("\r\n"), "text/csv;charset=utf-8");
+}
+
+function printRecord() {
+  const record = current();
+  if (!hasContent(record)) {
+    toast("Completá los datos del aspirante para imprimir la ficha.");
+    return;
+  }
+  const result = score(record);
+  const header = el("h1", "Valoración de títulos y antecedentes");
+  const subtitle = el("p", "Formación Profesional · Anexo VIII · " + rowState(record, result) + (record.sample ? " · Caso ficticio" : ""));
+  const list = el("dl");
+  for (const field of fields) {
+    const row = el("div");
+    row.append(el("dt", labels[field] + " ·"), el("dd", record[field] || "—"));
+    list.append(row);
+  }
+  const table = el("table");
+  const heading = el("tr");
+  for (const title of ["Rubro", "Máximo", "Obtenido"]) heading.append(el("th", title, { scope: "col" }));
+  const head = el("thead");
+  head.append(heading);
+  const body = el("tbody");
+  for (const group of rubric) {
+    const row = el("tr");
+    row.append(el("td", group.name), el("td", group.max), el("td", fmt(result[group.id])));
+    body.append(row);
+  }
+  const total = el("tr");
+  total.append(el("td", "Total"), el("td", 10), el("td", result.total === null ? "Título sin acreditar o pendiente" : fmt(result.total)));
+  body.append(total);
+  table.append(head, body);
+  const evidence = el("ul");
+  for (const doc of record.docs) {
+    const source = doc.source && doc.source !== doc.label ? " · " + doc.source : "";
+    const status = isValid(doc) ? "valid" : doc.state === "excluded" ? "excluded" : "pending";
+    evidence.append(el("li", doc.label + source + (doc.page ? " · pág. " + doc.page : "") + " · " + statusLabels[status] + (doc.note ? " · " + doc.note : "")));
+  }
+  const periods = el("p", "Meses netos de docencia: " + (record.teacherMonths || "—") + " · Meses netos de trabajo profesional: " + (record.jobMonths || "—"));
+  const source = el("p");
+  source.append(anchor("Documento base · Anexo VIII", annex));
+  $("#print-sheet").replaceChildren(header, subtitle, list, table, periods, el("h2", "Documentación revisada"),
+    evidence.childElementCount ? evidence : el("p", "Sin antecedentes registrados."),
+    el("h2", "Observaciones"), el("p", record.notes || "—"), source, el("p", "Comisión evaluadora", { class: "sig" }));
+  window.print();
+}
+
+const actions = {
+  demo: sample, new: newRecord, links: linksDialog, paste: pasteDialog, backup, csv, print: printRecord, complete,
+  files: () => { if (!importBusy) $("#file-input").click(); },
+  restore: () => $("#restore-input").click(),
+  close: () => $("#modal").close(),
+  "new-evidence": target => evidenceDialog(null, target.dataset.type),
+  "edit-evidence": target => evidenceDialog(current().docs.find(doc => doc.id === target.dataset.id)),
+  "open-record": target => {
+    currentId = target.dataset.id;
+    $("#import-status").hidden = true;
+    store();
+    render();
+    openPage("evaluacion");
+    window.scrollTo({ top: 0 });
+  },
+  "remove-link": target => {
+    const record = current();
+    record.links = record.links.filter(link => link.key !== target.dataset.id);
+    invalidate(record);
+    renderFiles();
+    renderSummary();
+  },
+  "view-text": target => showText(target.dataset.id),
+  "ocr": target => runOcr(target.dataset.id)
+};
+
+document.addEventListener("click", event => {
+  const target = event.target.closest("[data-action]");
+  if (target && Object.hasOwn(actions, target.dataset.action)) actions[target.dataset.action](target);
+});
+$("#details-form").addEventListener("submit", event => event.preventDefault());
+$("#details-form").addEventListener("input", event => {
+  const input = event.target;
+  const record = current();
+  if (input.name === "dni") input.value = input.value.replace(/\D/g, "").slice(0, 10);
+  if (fields.includes(input.name)) record[input.name] = input.value;
+  invalidate(record);
+  renderSummary();
+});
+$("#notes").addEventListener("input", event => {
+  const record = current();
+  record.notes = event.target.value;
+  invalidate(record);
+  renderSummary();
+});
+$("#rubric").addEventListener("input", event => {
+  const input = event.target;
+  const field = input.dataset.months;
+  if (!field || !input.validity.valid) return;
+  const record = current();
+  record[field] = input.value;
+  invalidate(record);
+  const result = score(record);
+  $("#rubric [data-group=experience] .rubric-points").textContent = fmt(result.experience) + " / 3";
+  renderSummary();
+});
+$("#rubric").addEventListener("change", event => {
+  const input = event.target;
+  const field = input.dataset.months;
+  if (field && !input.validity.valid) {
+    input.value = current()[field];
+    toast("Ingresá los meses como un número entero entre 0 y 12.000.");
+  }
+});
+$("#modal-form").addEventListener("submit", event => {
+  event.preventDefault();
+  const error = modalSave?.(new FormData(event.target));
+  if (error) {
+    $("#modal-error").textContent = error;
+    $("#modal-error").hidden = false;
+  } else $("#modal").close();
+});
+$("#modal").addEventListener("close", () => { modalSave = null; });
+$("#search").addEventListener("input", renderList);
+$("#file-input").addEventListener("change", event => {
+  addFiles(event.target.files);
+  event.target.value = "";
+});
+$("#restore-input").addEventListener("change", event => {
+  restore(event.target.files[0]);
+  event.target.value = "";
+});
+const drop = $("#drop-area");
+drop.addEventListener("dragover", event => { event.preventDefault(); drop.classList.add("drag"); });
+drop.addEventListener("dragleave", () => drop.classList.remove("drag"));
+drop.addEventListener("drop", event => {
+  event.preventDefault();
+  drop.classList.remove("drag");
+  addFiles(event.dataTransfer.files);
+});
+window.addEventListener("hashchange", page);
+
+initial();
+render();
+page();
