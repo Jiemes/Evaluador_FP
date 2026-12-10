@@ -171,7 +171,7 @@ dialog::backdrop { background: #102a437c; }
   @page { size: A4; margin: 15mm; }
   * { color: #000 !important; box-shadow: none !important; }
   body, .shell { background: #fff; padding: 0; }
-  .site-header, #evaluation, #applicants, dialog, .toast, footer { display: none !important; }
+  .site-header, #evaluation, #applicants, #help-page, dialog, .toast, footer { display: none !important; }
   #print-sheet { display: block !important; }
   #print-sheet h1 { font-size: 23pt; margin-bottom: 8pt; }
   #print-sheet h2 { font-size: 13pt; margin: 12pt 0 4pt; break-after: avoid; }
@@ -183,4 +183,81 @@ dialog::backdrop { background: #102a437c; }
   #print-sheet td:last-child { text-align: left; }
   #print-sheet p, #print-sheet li, #print-sheet dl { font-size: 10pt; line-height: 1.35; }
   #print-sheet .sig { text-align: center; width: 58%; border-top: 1px solid #333; margin: 30pt auto 0; }
+}
+
+.field-block { display: grid; min-width: 0; gap: 6px; }
+.field-caption { display: flex; align-items: center; gap: 7px; min-width: 0; }
+.field-caption > :first-child { min-width: 0; }
+.field-caption > label { display: block; }
+.field-caption.check-caption { align-items: flex-start; }
+.field-caption .check-label { display: flex; }
+.rubric-actions { margin-left: auto; align-self: center; }
+.rubric-label { justify-content: flex-start; }
+.proof-details { align-items: flex-start; }
+.heading-actions { justify-content: flex-end; padding-bottom: 3px; }
+a.button { text-decoration: none; }
+.button.danger-outline { color: #892e2a; border-color: #e2bdba; background: #fff; }
+.button.danger-outline:not(:disabled):hover { border-color: #b86b65; background: #fff3f1; }
+.button.danger { color: #fff; border-color: #943430; background: #943430; }
+.button.danger:hover { border-color: #762725; background: #762725; }
+.button:disabled { cursor: not-allowed; }
+
+.item-help { flex: 0 0 auto; display: inline-flex; align-self: center; }
+.help-trigger {
+  width: 23px;
+  height: 23px;
+  display: inline-grid;
+  place-items: center;
+  padding: 0;
+  border: 1px solid #abc6ca;
+  border-radius: 50%;
+  color: #005f58;
+  background: #f0f8f7;
+  font: 750 .825rem/1 "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+}
+.help-trigger:hover, .help-trigger[aria-expanded="true"] { border-color: #3c827c; background: #daefeb; }
+.score-heading h2 { margin: 0; }
+.score-heading { margin-bottom: 8px; }
+.score-heading .help-trigger { border-color: #82a9b8; color: #e4faf6; background: #285166; }
+.score-heading .help-trigger:hover, .score-heading .help-trigger[aria-expanded="true"] { background: #346478; }
+.item-tooltip {
+  position: fixed;
+  inset: auto;
+  z-index: 25;
+  margin: 0;
+  width: min(310px, calc(100vw - 20px));
+  box-sizing: border-box;
+  padding: 11px 12px;
+  border: 1px solid #375a6c;
+  border-radius: 9px;
+  color: #f6fbfe;
+  background: #17364b;
+  box-shadow: 0 5px 17px #122b4238;
+  font: 450 .86rem/1.48 "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  text-align: left;
+  white-space: normal;
+  pointer-events: none;
+}
+.item-tooltip > span { display: block; }
+.tooltip-example { margin-top: 6px; color: #c4f2e9; }
+.tooltip-example strong, .guide-example-note strong { margin-right: 4px; }
+
+.guide-grid, .guide-examples { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+.guide-panel h2 { margin-bottom: 12px; font-size: 1.22rem; letter-spacing: -.02em; }
+.guide-rubric { grid-column: 1 / -1; }
+.guide-steps, .guide-notes { display: grid; gap: 10px; margin: 0; padding-left: 22px; color: #344b60; line-height: 1.52; }
+.guide-steps li::marker, .guide-notes li::marker { color: var(--teal-dark); font-weight: 700; }
+.guide-steps strong, .guide-notes strong { color: #213d53; }
+.guide-example { min-width: 0; padding: 14px; background: #f5f9fb; border: 1px solid var(--line); border-radius: 9px; }
+.guide-example h3 { margin-bottom: 6px; font-size: 1rem; }
+.guide-example p { margin-bottom: 8px; color: #344b60; font-size: .92rem; line-height: 1.5; }
+.guide-example .guide-example-note { margin-bottom: 0; color: var(--teal-dark); }
+
+@media (max-width: 650px) {
+  .guide-grid, .guide-examples { grid-template-columns: 1fr; }
+}
+@media (max-width: 480px) {
+  .heading-actions { justify-content: flex-start; }
+  .rubric-actions { margin-left: 0; }
+  .help-trigger { width: 26px; height: 26px; }
 }

@@ -1,4 +1,5 @@
 import { annex, blankRecord, cleanRecord, count, driveLinks, fields, fingerprint, fmt, id, isValid, normalize, rubric, score, statusLabels, suggest, types } from "./rules.mjs";
+import { createHelp, help } from "./help.mjs";
 
 const $ = selector => document.querySelector(selector);
 const token = "valoracion-fp-anexo-viii-v1";
@@ -12,12 +13,49 @@ let currentId;
 let modalSave;
 let toastTimer;
 let importBusy = false;
+let restoreBusy = false;
 
 function el(tag, content, attributes = {}) {
   const element = document.createElement(tag);
   if (content !== undefined && content !== null) element.textContent = content;
   for (const [key, value] of Object.entries(attributes)) element.setAttribute(key, value);
   return element;
+}
+
+function captionWithHelp(label, key, wording, extraClass = "") {
+  const caption = el("div", null, { class: "field-caption" + (extraClass ? " " + extraClass : "") });
+  caption.append(label, createHelp(key, wording));
+  return caption;
+}
+
+function fieldWithHelp(input, label, key, wording) {
+  if (input.type === "checkbox") {
+    label.prepend(input);
+    return key ? captionWithHelp(label, key, wording, "check-caption") : label;
+  }
+  if (!key) {
+    label.append(input);
+    return label;
+  }
+  input.id = "input-" + id();
+  label.htmlFor = input.id;
+  const field = el("div", null, { class: "field-block" });
+  field.append(captionWithHelp(label, key, wording), input);
+  return field;
+}
+
+function installHelp() {
+  for (const mount of document.querySelectorAll("[data-help-key]")) {
+    mount.replaceWith(createHelp(mount.dataset.helpKey, mount.dataset.helpLabel));
+  }
+  $("#guide-items").replaceChildren(...rubric.map(group => {
+    const card = el("section", null, { class: "guide-example" });
+    const [description, example] = help[group.id];
+    const note = el("p", null, { class: "guide-example-note" });
+    note.append(el("strong", "Ejemplo"), document.createTextNode(" " + example));
+    card.append(el("h3", group.name), el("p", description), note);
+    return card;
+  }));
 }
 
 function button(text, action, classes = "button ghost", details = {}) {
@@ -30,7 +68,8 @@ function anchor(text, href) {
 
 const current = () => records.find(record => record.id === currentId);
 const hasContent = record => record.sample || fields.some(field => record[field].trim())
-  || record.notes.trim() || record.docs.length || record.files.length || record.links.length;
+  || record.notes.trim() || record.teacherMonths.trim() || record.jobMonths.trim()
+  || record.docs.length || record.files.length || record.links.length;
 const savedRecords = () => records.filter(hasContent);
 
 function store() {
@@ -69,9 +108,11 @@ function openPage(tab) {
 }
 
 function page() {
-  const area = window.location.hash === "#aspirantes" ? "aspirantes" : "evaluacion";
+  const hash = window.location.hash.slice(1);
+  const area = ["aspirantes", "ayuda"].includes(hash) ? hash : "evaluacion";
   $("#evaluation").hidden = area !== "evaluacion";
   $("#applicants").hidden = area !== "aspirantes";
+  $("#help-page").hidden = area !== "ayuda";
   for (const link of document.querySelectorAll("[data-tab]")) {
     if (link.dataset.tab === area) link.setAttribute("aria-current", "page");
     else link.removeAttribute("aria-current");
@@ -89,6 +130,50 @@ function newRecord() {
   render();
   openPage("evaluacion");
   window.scrollTo({ top: 0 });
+}
+
+function confirmDelete(all) {
+  const record = current();
+  const total = savedRecords().length;
+  if (importBusy || restoreBusy) {
+    toast("Esperá a que termine la importación para borrar datos.");
+    return;
+  }
+  if (all ? !total : !record || !hasContent(record)) return;
+
+  const summary = all
+    ? "Se " + (total === 1 ? "borrará 1 evaluación" : "borrarán " + total + " evaluaciones") + " de esta pestaña."
+    : "Se borrarán los datos y antecedentes de " + (record.name.trim() || "la evaluación abierta") + " en esta pestaña.";
+  modal(
+    all ? "¿Seguro que querés borrar todas las evaluaciones?" : "¿Seguro que querés borrar esta evaluación?",
+    all ? "Borrar todo" : "Borrar evaluación",
+    [el("p", summary), el("p", "Para recuperar una evaluación borrada necesitás un respaldo JSON guardado.")],
+    () => {
+      if (importBusy || restoreBusy) return "Esperá a que termine la importación para borrar datos.";
+      records = all ? [] : records.filter(item => item.id !== record.id);
+      if (!current()) {
+        const blank = records.find(item => !hasContent(item)) || blankRecord();
+        if (!records.includes(blank)) records.push(blank);
+        currentId = blank.id;
+      }
+
+      const retainedFiles = new Set(records.flatMap(item => item.files.map(file => file.id)));
+      for (const fileId of new Set([...temp.keys(), ...pdfInputs.keys()])) {
+        if (retainedFiles.has(fileId)) continue;
+        temp.delete(fileId);
+        pdfInputs.delete(fileId);
+      }
+      $("#import-status").hidden = true;
+      $("#import-status").textContent = "";
+      $("#print-sheet").replaceChildren();
+      if (all) $("#search").value = "";
+      store();
+      render();
+      toast(all ? "Se borraron las evaluaciones de esta pestaña." : "Evaluación borrada.");
+      queueMicrotask(() => (all ? $("#search") : $("#details-form").elements.name).focus());
+    },
+    { destructive: true }
+  );
 }
 
 function invalidate(record) {
@@ -112,6 +197,7 @@ function renderSummary() {
   const record = current();
   const result = score(record);
   $("#nav-count").textContent = savedRecords().length;
+  $("[data-action=delete-current]").disabled = !hasContent(record);
   $("#score-status").textContent = record.reviewed ? "Revisión registrada" : "En revisión";
   $("#score-total").textContent = result.total === null ? "—" : fmt(result.total);
   $("#score-progress").style.width = ((result.total ?? 0) * 10) + "%";
@@ -134,7 +220,8 @@ function documentRows(docs) {
   for (const doc of docs) {
     const row = el("li");
     const label = el("div");
-    label.append(el("strong", doc.label || "Antecedente sin nombre"));
+    const title = doc.label || "Antecedente sin nombre";
+    label.append(captionWithHelp(el("strong", title), doc.type, title));
     const context = [doc.source, doc.page ? "pág. " + doc.page : "", doc.type === "course" && doc.modules ? doc.modules + " módulos" : ""].filter(Boolean);
     if (context.length) label.append(el("small", context.join(" · ")));
     const actions = el("div", null, { class: "entry-actions" });
@@ -160,7 +247,7 @@ function renderRubric() {
   if (unknown.length) {
     const queue = el("section", null, { class: "rubric-row" });
     const body = el("div", null, { class: "rubric-body" });
-    body.append(el("p", "Antecedentes sin clasificar"), documentRows(unknown));
+    body.append(captionWithHelp(el("strong", "Antecedentes sin clasificar"), "unknown", "antecedentes sin clasificar"), documentRows(unknown));
     queue.append(body);
     container.append(queue);
   }
@@ -169,7 +256,9 @@ function renderRubric() {
     const section = el("details", null, { class: "rubric-row", "data-group": group.id });
     section.open = openRows.has(group.id) || (initial && group.id === "title") || docs.some(doc => doc.state === "pending");
     const heading = el("summary");
-    heading.append(el("span", group.name), el("span", fmt(result[group.id]) + " / " + group.max, { class: "rubric-points" }));
+    const caption = el("span", null, { class: "field-caption rubric-label" });
+    caption.append(el("span", group.name), createHelp(group.id, group.name));
+    heading.append(caption, el("span", fmt(result[group.id]) + " / " + group.max, { class: "rubric-points" }));
     const body = el("div", null, { class: "rubric-body" });
     body.append(el("p", group.text));
     if (group.id === "experience") {
@@ -179,8 +268,7 @@ function renderRubric() {
         const label = el("label", wording);
         const input = el("input", null, { type: "number", min: 0, max: 12000, step: 1, inputmode: "numeric", "data-months": field, placeholder: "0" });
         input.value = record[field];
-        label.append(input);
-        wrapper.append(label);
+        wrapper.append(fieldWithHelp(input, label, field, wording));
       }
       body.append(wrapper);
     }
@@ -239,7 +327,9 @@ function rowState(record, result) {
 function renderList() {
   const rows = $("#applicant-rows");
   const query = normalize($("#search").value).trim();
-  const items = savedRecords().filter(record => !query || normalize([record.name, record.dni, record.course, record.district].join(" ")).includes(query));
+  const saved = savedRecords();
+  $("[data-action=delete-all]").disabled = !saved.length;
+  const items = saved.filter(record => !query || normalize([record.name, record.dni, record.course, record.district].join(" ")).includes(query));
   rows.replaceChildren();
   if (!items.length) {
     const row = el("tr");
@@ -261,33 +351,35 @@ function renderList() {
   }
 }
 
-function modal(title, submitLabel, body, onSave) {
+function modal(title, submitLabel, body, onSave, { destructive = false } = {}) {
   $("#modal-title").textContent = title;
   $("#modal-body").replaceChildren(...body);
-  $("#modal-submit").textContent = submitLabel;
+  const submit = $("#modal-submit");
+  submit.textContent = submitLabel;
+  submit.classList.toggle("primary", !destructive);
+  submit.classList.toggle("danger", destructive);
   $("#modal-error").hidden = true;
   modalSave = onSave;
   $("#modal").showModal();
+  if (destructive) $("#modal .modal-actions [data-action=close]").focus();
 }
 
-function labeled(name, wording, attributes = {}, value = "", tag = "input") {
+function labeled(name, wording, attributes = {}, value = "", tag = "input", helpKey) {
   const label = el("label", wording);
   const input = el(tag, null, { name, ...attributes });
-  if (input.type === "checkbox") input.checked = Boolean(value);
-  else input.value = value;
-  if (input.type === "checkbox") label.classList.add("check-label");
-  label.append(input);
-  if (input.type === "checkbox") label.prepend(input);
-  return label;
+  if (input.type === "checkbox") {
+    input.checked = Boolean(value);
+    label.classList.add("check-label");
+  } else input.value = value;
+  return fieldWithHelp(input, label, helpKey, wording);
 }
 
-function selectField(name, wording, options, value) {
+function selectField(name, wording, options, value, helpKey) {
   const label = el("label", wording);
   const input = el("select", null, { name });
   for (const [key, option] of Object.entries(options)) input.append(el("option", option, { value: key }));
   input.value = value;
-  label.append(input);
-  return label;
+  return fieldWithHelp(input, label, helpKey, wording);
 }
 
 function evidenceDialog(existing, selected) {
@@ -296,31 +388,31 @@ function evidenceDialog(existing, selected) {
     id: id(), type: selected || "unknown", fileId: "", source: "", page: null, label: "", note: "", state: "pending",
     modules: "", verified: false, teaching: false, national: false
   };
-  const kind = selectField("type", "Rubro del antecedente", Object.fromEntries(Object.entries(types).map(([key, type]) => [key, type.name])), doc.type);
-  const detail = el("p");
+  const kind = selectField("type", "Rubro del antecedente", Object.fromEntries(Object.entries(types).map(([key, type]) => [key, type.name])), doc.type, "proofType");
+  const detail = el("div", null, { class: "field-caption proof-details" });
   const fieldsToToggle = {
-    modules: labeled("modules", "Cantidad certificada de módulos", { type: "number", min: 0, max: 12000, step: 1 }, doc.modules),
-    teaching: labeled("teaching", "Se acreditó la capacitación docente.", { type: "checkbox" }, doc.teaching),
-    national: labeled("national", "Se verificó la validez nacional y el encuadre en ETP.", { type: "checkbox" }, doc.national)
+    modules: labeled("modules", "Cantidad certificada de módulos", { type: "number", min: 0, max: 12000, step: 1 }, doc.modules, "input", "proofModules"),
+    teaching: labeled("teaching", "Se acreditó la capacitación docente.", { type: "checkbox" }, doc.teaching, "input", "teaching"),
+    national: labeled("national", "Se verificó la validez nacional y el encuadre en ETP.", { type: "checkbox" }, doc.national, "input", "national")
   };
   function updateFields() {
     const type = kind.querySelector("select").value;
     fieldsToToggle.modules.hidden = type !== "course";
     fieldsToToggle.teaching.hidden = !types[type].teaching;
     fieldsToToggle.national.hidden = !types[type].national;
-    detail.textContent = rubric.find(group => group.id === types[type].group)?.text || "Elegí un rubro si corresponde valorar el antecedente.";
+    detail.replaceChildren(el("p", help[type][0]), createHelp(type, types[type].name));
   }
   kind.addEventListener("change", updateFields);
   updateFields();
   modal(existing ? "Revisar antecedente" : "Agregar antecedente", "Guardar antecedente", [
-    labeled("label", "Nombre de la constancia", { required: "", maxlength: 180 }, doc.label),
+    labeled("label", "Nombre de la constancia", { required: "", maxlength: 180 }, doc.label, "input", "proofName"),
     kind, detail,
-    labeled("source", "Archivo, enlace o referencia", { maxlength: 200 }, doc.source),
-    labeled("page", "Página (si corresponde)", { type: "number", min: 1, max: 12000, step: 1 }, doc.page || ""),
+    labeled("source", "Archivo, enlace o referencia", { maxlength: 200 }, doc.source, "input", "proofSource"),
+    labeled("page", "Página (si corresponde)", { type: "number", min: 1, max: 12000, step: 1 }, doc.page || "", "input", "proofPage"),
     ...Object.values(fieldsToToggle),
-    labeled("verified", "Verifiqué la certificación, la institución emisora y la pertinencia para el módulo.", { type: "checkbox" }, doc.verified),
-    selectField("state", "Estado de revisión", statusLabels, doc.state),
-    labeled("note", "Observaciones", { rows: 2, maxlength: 400 }, doc.note, "textarea")
+    labeled("verified", "Verifiqué la certificación, la institución emisora y la pertinencia para el módulo.", { type: "checkbox" }, doc.verified, "input", "proofCheck"),
+    selectField("state", "Estado de revisión", statusLabels, doc.state, "proofStatus"),
+    labeled("note", "Observaciones", { rows: 2, maxlength: 400 }, doc.note, "textarea", "proofNote")
   ], data => {
     const type = data.get("type");
     const state = data.get("state");
@@ -669,7 +761,8 @@ function backup() {
 }
 
 async function restore(file) {
-  if (!file) return;
+  if (!file || restoreBusy) return;
+  restoreBusy = true;
   try {
     if (file.size > 15 * 1024 * 1024) throw new Error("large");
     const incoming = JSON.parse(await file.text());
@@ -696,6 +789,8 @@ async function restore(file) {
     toast(added ? "Evaluaciones importadas: " + added + "." : "Las evaluaciones del respaldo ya estaban cargadas.");
   } catch {
     toast("Usá un respaldo JSON válido de este evaluador (hasta 15 MB).");
+  } finally {
+    restoreBusy = false;
   }
 }
 
@@ -761,6 +856,8 @@ function printRecord() {
 
 const actions = {
   demo: sample, new: newRecord, links: linksDialog, paste: pasteDialog, backup, csv, print: printRecord, complete,
+  "delete-current": () => confirmDelete(false),
+  "delete-all": () => confirmDelete(true),
   files: () => { if (!importBusy) $("#file-input").click(); },
   restore: () => $("#restore-input").click(),
   close: () => $("#modal").close(),
@@ -831,7 +928,10 @@ $("#modal-form").addEventListener("submit", event => {
     $("#modal-error").hidden = false;
   } else $("#modal").close();
 });
-$("#modal").addEventListener("close", () => { modalSave = null; });
+$("#modal").addEventListener("close", () => {
+  modalSave = null;
+  $("#modal-body").replaceChildren();
+});
 $("#search").addEventListener("input", renderList);
 $("#file-input").addEventListener("change", event => {
   addFiles(event.target.files);
@@ -851,6 +951,7 @@ drop.addEventListener("drop", event => {
 });
 window.addEventListener("hashchange", page);
 
+installHelp();
 initial();
 render();
 page();
