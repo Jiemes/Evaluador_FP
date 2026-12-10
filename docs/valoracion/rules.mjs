@@ -37,36 +37,91 @@ export function blankRecord() {
   return {
     id: id(), ...Object.fromEntries(fields.map(field => [field, ""])),
     docs: [], files: [], links: [], notes: "", teacherMonths: "", jobMonths: "",
-    reviewed: false, sample: false
+    reviewed: false, sample: false, teacherSeal: null, jobSeal: null
   };
+}
+
+const wordKey = value => normalize(value).replace(/[^a-z0-9]+/g, " ").trim();
+const superiorTitle = title => /\b(profesorado|titulo docente|tecnico superior|tecnicatura superior)\b/.test(title);
+
+function isSecondaryTechnical(value) {
+  const title = wordKey(value);
+  if (superiorTitle(title)) return false;
+  return /\b(titulo (?:oficial )?(?:de )?secundario|secundario tecnico|tecnico secundario)\b/.test(title)
+    || /\beducacion secundaria tecnico profesional\b/.test(title)
+    || (/\bnivel secundario\b/.test(title) && /\b(educacion tecnico profesional|e\s*t\s*p)\b/.test(title));
+}
+
+function needsTeachingForSecondary(doc) {
+  return doc.type === "degree" && (isSecondaryTechnical(doc.label)
+    || (!superiorTitle(wordKey(doc.label)) && isSecondaryTechnical(doc.source)));
 }
 
 export function isValid(doc) {
   const type = Object.hasOwn(types, doc.type) ? types[doc.type] : types.unknown;
+  if (needsTeachingForSecondary(doc)) return false;
   return doc.state === "valid" && doc.verified === true && Boolean(doc.label?.trim()) && Boolean(type.group)
     && (!type.teaching || doc.teaching === true) && (!type.national || doc.national === true)
     && (doc.type !== "course" || count(doc.modules) > 30);
 }
 
+function reviewCertificates(docs) {
+  const certificates = docs.map(doc => ({ ref: wordKey(doc.certificateRef), label: wordKey(doc.label) }));
+  const namedWithRef = new Set(certificates.filter(doc => doc.ref).map(doc => doc.label));
+  const uniqueRefs = new Set(certificates.filter(doc => doc.ref).map(doc => doc.ref));
+  const unnamedRefs = new Set(certificates.filter(doc => !doc.ref && !namedWithRef.has(doc.label)).map(doc => doc.label));
+  const sourcesByLabel = new Map();
+  const missingRefs = new Set();
+  for (const doc of docs) {
+    if (!(doc.fileId || doc.source)) continue;
+    const label = wordKey(doc.label);
+    if (!sourcesByLabel.has(label)) sourcesByLabel.set(label, new Set());
+    sourcesByLabel.get(label).add(JSON.stringify([doc.fileId || wordKey(doc.source), doc.page || null]));
+    if (!wordKey(doc.certificateRef)) missingRefs.add(label);
+  }
+  return {
+    count: uniqueRefs.size + unnamedRefs.size,
+    ambiguous: [...missingRefs].some(label => sourcesByLabel.get(label).size > 1)
+  };
+}
+
 export function score(record) {
   const active = record.docs.filter(isValid);
   const byGroup = cross => active.filter(doc => types[doc.type].group === cross);
-  const teacher = active.some(doc => doc.type === "teacher") ? Math.floor(count(record.teacherMonths) / 36) : 0;
-  const job = active.some(doc => doc.type === "job") ? Math.floor(count(record.jobMonths) / 36) : 0;
+  const training = reviewCertificates(byGroup("training"));
+  const course = reviewCertificates(byGroup("course"));
+  const teaching = experienceReview(record, "teacher", active);
+  const working = experienceReview(record, "job", active);
+  const teacher = teaching.confirmed ? Math.floor(teaching.seal.months / 36) : 0;
+  const job = working.confirmed ? Math.floor(working.seal.months / 36) : 0;
   const result = {
     title: byGroup("title").length ? 5 : 0,
-    training: Math.min(2, byGroup("training").length) * 0.5,
-    course: Math.min(4, byGroup("course").length) * 0.25,
+    training: Math.min(2, training.count) * 0.5,
+    course: Math.min(4, course.count) * 0.25,
     experience: Math.min(3, teacher + job)
   };
   const pending = record.docs.filter(doc => doc.state !== "excluded" && !isValid(doc)).length;
-  const incompleteExperience = [
-    ["teacher", record.teacherMonths], ["job", record.jobMonths]
-  ].some(([type, months]) => active.some(doc => doc.type === type) && String(months).trim() === "");
+  const incompleteExperience = [teaching, working].some(review => review.pending);
   return {
-    ...result, pending, incompleteExperience, teacher, job,
+    ...result, pending, incompleteExperience, ambiguousCertificates: training.ambiguous || course.ambiguous, teacher, job,
     total: result.title ? Object.values(result).reduce((sum, points) => sum + points, 0) : null
   };
+}
+
+export function courseKey(value) {
+  return normalize(value).trim().replace(/\s+/g, " ");
+}
+
+export function experienceReview(record, type, active = record.docs.filter(isValid)) {
+  const docs = active.filter(doc => doc.type === type);
+  const saved = record[type + "Seal"];
+  const value = String(record[type + "Months"] ?? "").trim();
+  const evidence = docs.map(doc => [doc.id, doc.label, doc.source || "", doc.page || null, doc.fileId || "", doc.note || "", doc.certificateRef || ""])
+    .sort(([a], [b]) => a.localeCompare(b));
+  const canConfirm = docs.length > 0 && /^\d+$/.test(value) && Number(value) <= 12000;
+  const seal = canConfirm ? { months: count(value), signature: JSON.stringify([courseKey(record.course), evidence]) } : null;
+  const confirmed = Boolean(seal && saved?.months === seal.months && saved.signature === seal.signature);
+  return { seal, confirmed, pending: !confirmed && (docs.length > 0 || count(value) > 0) };
 }
 
 export function driveLinks(value) {
@@ -108,7 +163,7 @@ function kind(label) {
   if (/formacion profesional continua/.test(normalized)) return "ongoing";
   if (/experiencia docente|servicios? docentes?|antiguedad docente/.test(normalized)) return "teacher";
   if (/experiencia (?:laboral|profesional)|constancia laboral|certificado de trabajo/.test(normalized)) return "job";
-  if (/\b(titulo secundario|secundario tecnico|tecnico secundario)\b/.test(normalized)) return "technical";
+  if (isSecondaryTechnical(label)) return "technical";
   if (/\b(titulo profesional)\b/.test(normalized)) return "profession";
   if (/\b(titulo universitario|titulo de nivel superior|profesorado|titulo docente|titulo oficial|tecnicatura superior|licenciatura|ingenieria)\b/.test(normalized)) return "degree";
   if (/\b(cursos?|capacitacion|taller)\b/.test(normalized)) return "course";
@@ -125,9 +180,9 @@ export function suggest(pages, filename, fileId = "") {
   const candidates = [];
   for (const page of pages) {
     const lines = page.text.split(/\r?\n/).map(line => line.trim()).filter(Boolean);
-    let line = lines.find(candidate => candidate.length <= 220 && kind(candidate) !== "unknown");
+    const line = lines.find(candidate => candidate.length <= 220 && kind(candidate) !== "unknown");
     const context = normalize(page.text);
-    const detected = kind(line || page.text) === "unknown" && pages.length === 1 ? kind(filename) : kind(line || page.text);
+    const detected = isSecondaryTechnical(page.text) ? "technical" : kind(line || (pages.length === 1 ? filename : page.text));
     if (detected === "unknown") continue;
     const moduleValue = context.match(/\b(\d{1,4})\s*(?:\(\s*\d{1,4}\s*\)\s*)?modulos?\b/)?.[1] || "";
     const label = (line || filename || types[detected].name).slice(0, 180);
@@ -136,8 +191,7 @@ export function suggest(pages, filename, fileId = "") {
       source: filename, page: page.number, note: "", verified: false, teaching: false, national: false
     });
   }
-  return candidates.filter((doc, index) => candidates.findIndex(other =>
-    normalize(other.label) === normalize(doc.label) && other.type === doc.type && other.modules === doc.modules) === index);
+  return candidates;
 }
 
 export function cleanRecord(input) {
@@ -149,18 +203,25 @@ export function cleanRecord(input) {
   result.teacherMonths = input.teacherMonths === "" || input.teacherMonths == null ? "" : String(count(input.teacherMonths));
   result.jobMonths = input.jobMonths === "" || input.jobMonths == null ? "" : String(count(input.jobMonths));
   result.sample = input.sample === true;
+  for (const type of ["teacher", "job"]) {
+    const seal = input[type + "Seal"];
+    if (Number.isInteger(seal?.months) && typeof seal.signature === "string") {
+      result[type + "Seal"] = { months: seal.months, signature: seal.signature };
+    }
+  }
   result.links = driveLinks(entries(input.links).slice(0, 500).map(link => typeof link === "string" ? link : link?.url).join("\n"));
   const docIds = new Set();
   result.docs = entries(input.docs).slice(0, 5000).filter(doc => doc && typeof doc === "object").map(doc => {
     const docId = typeof doc.id === "string" && /^[a-zA-Z0-9-]{8,80}$/.test(doc.id) && !docIds.has(doc.id) ? doc.id : id();
     docIds.add(docId);
+    const legacyTechnical = needsTeachingForSecondary(doc);
     return {
-      id: docId, fileId: text(doc.fileId, 100), label: text(doc.label, 180), source: text(doc.source, 200),
-      type: Object.hasOwn(types, doc.type) ? doc.type : "unknown",
-      state: Object.hasOwn(statusLabels, doc.state) ? doc.state : "pending",
+      id: docId, fileId: text(doc.fileId, 100), label: text(doc.label, 180), certificateRef: text(doc.certificateRef, 180), source: text(doc.source, 200),
+      type: legacyTechnical ? "technical" : (Object.hasOwn(types, doc.type) ? doc.type : "unknown"),
+      state: legacyTechnical && doc.state !== "excluded" ? "pending" : (Object.hasOwn(statusLabels, doc.state) ? doc.state : "pending"),
       modules: count(doc.modules) ? String(count(doc.modules)) : "",
       page: count(doc.page) || null, note: text(doc.note, 400),
-      verified: doc.verified === true, teaching: doc.teaching === true, national: doc.national === true
+      verified: !legacyTechnical && doc.verified === true, teaching: doc.teaching === true, national: doc.national === true
     };
   });
   result.files = entries(input.files).slice(0, 500).filter(file => file && typeof file === "object").map(file => ({
@@ -168,6 +229,6 @@ export function cleanRecord(input) {
     read: count(file.read), total: count(file.total), scans: count(file.scans), hint: text(file.hint, 260)
   }));
   const currentScore = score(result);
-  result.reviewed = input.reviewed === true && currentScore.pending === 0 && !currentScore.incompleteExperience;
+  result.reviewed = input.reviewed === true && currentScore.pending === 0 && !currentScore.incompleteExperience && !currentScore.ambiguousCertificates;
   return result;
 }

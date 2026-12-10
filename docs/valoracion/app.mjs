@@ -1,4 +1,4 @@
-import { annex, blankRecord, cleanRecord, count, driveLinks, fields, fingerprint, fmt, id, isValid, normalize, rubric, score, statusLabels, suggest, types } from "./rules.mjs";
+import { annex, blankRecord, cleanRecord, count, courseKey, driveLinks, experienceReview, fields, fingerprint, fmt, id, isValid, normalize, rubric, score, statusLabels, suggest, types } from "./rules.mjs";
 import { createHelp, help } from "./help.mjs";
 
 const $ = selector => document.querySelector(selector);
@@ -210,6 +210,7 @@ function renderSummary() {
   gate.classList.toggle("ok", Boolean(result.title));
   if (record.reviewed && !result.title) gate.textContent = "La comisión registró que el título excluyente quedó sin acreditar.";
   else if (!result.title) gate.textContent = "El puntaje total requiere un título habilitante validado.";
+  else if (result.ambiguousCertificates) gate.textContent = "Hay constancias con el mismo nombre. Compará sus respaldos y registrá los identificadores de las distintas.";
   else if (result.pending || result.incompleteExperience) gate.textContent = "Título validado. Quedan antecedentes o períodos por revisar.";
   else gate.textContent = "Título habilitante validado.";
   $("[data-action=complete]").textContent = record.reviewed ? "Reabrir revisión" : "Registrar revisión";
@@ -268,7 +269,9 @@ function renderRubric() {
         const label = el("label", wording);
         const input = el("input", null, { type: "number", min: 0, max: 12000, step: 1, inputmode: "numeric", "data-months": field, placeholder: "0" });
         input.value = record[field];
-        wrapper.append(fieldWithHelp(input, label, field, wording));
+        const confirm = button("Confirmar meses", "confirm-months", "button secondary compact", { "data-field": field });
+        updateExperienceButton(confirm, record);
+        wrapper.append(fieldWithHelp(input, label, field, wording), confirm);
       }
       body.append(wrapper);
     }
@@ -319,9 +322,16 @@ function renderFiles() {
   }
 }
 
+function updateExperienceButton(target, record) {
+  const type = target.dataset.field === "teacherMonths" ? "teacher" : "job";
+  const { seal, confirmed } = experienceReview(record, type);
+  target.textContent = confirmed ? "Meses confirmados" : "Confirmar meses";
+  target.disabled = !seal || confirmed;
+}
+
 function rowState(record, result) {
   if (record.reviewed) return result.title ? "Revisión registrada" : "Título sin acreditar";
-  return result.pending ? "Por revisar" : "En revisión";
+  return result.pending || result.incompleteExperience || result.ambiguousCertificates ? "Por revisar" : "En revisión";
 }
 
 function renderList() {
@@ -406,6 +416,7 @@ function evidenceDialog(existing, selected) {
   updateFields();
   modal(existing ? "Revisar antecedente" : "Agregar antecedente", "Guardar antecedente", [
     labeled("label", "Nombre de la constancia", { required: "", maxlength: 180 }, doc.label, "input", "proofName"),
+    labeled("certificateRef", "Identificador de constancia (opcional)", { maxlength: 180 }, doc.certificateRef || "", "input", "certificateRef"),
     kind, detail,
     labeled("source", "Archivo, enlace o referencia", { maxlength: 200 }, doc.source, "input", "proofSource"),
     labeled("page", "Página (si corresponde)", { type: "number", min: 1, max: 12000, step: 1 }, doc.page || "", "input", "proofPage"),
@@ -416,7 +427,7 @@ function evidenceDialog(existing, selected) {
   ], data => {
     const type = data.get("type");
     const state = data.get("state");
-    const edited = { ...doc, type, state, label: data.get("label").trim(), source: data.get("source").trim(),
+    const edited = { ...doc, type, state, label: data.get("label").trim(), certificateRef: (data.get("certificateRef") || "").trim(), source: data.get("source").trim(),
       page: count(data.get("page")) || null, modules: type === "course" ? data.get("modules") : "",
       note: data.get("note").trim(), verified: data.has("verified"), teaching: Boolean(types[type].teaching && data.has("teaching")),
       national: Boolean(types[type].national && data.has("national")) };
@@ -427,6 +438,9 @@ function evidenceDialog(existing, selected) {
     const index = record.docs.findIndex(item => item.id === edited.id);
     if (index < 0) record.docs.push(edited);
     else record.docs[index] = edited;
+    for (const type of ["teacher", "job"]) {
+      if ((edited.type === type && isValid(edited)) || (existing?.type === type && isValid(existing))) record[type + "Seal"] = null;
+    }
     invalidate(record);
     renderRubric();
     const section = [...$("#rubric").querySelectorAll("details")].find(row => row.dataset.group === types[type].group);
@@ -453,6 +467,11 @@ function complete() {
     return;
   }
   const result = score(record);
+  if (result.ambiguousCertificates) {
+    toast("Compará las constancias del mismo nombre. Agregá sus identificadores o marcá las copias como No se computa.");
+    $("#rubric-title").scrollIntoView({ block: "start" });
+    return;
+  }
   if (result.pending || result.incompleteExperience) {
     toast("Revisá los antecedentes pendientes y completá los meses acreditados donde corresponda.");
     $("#rubric-title").scrollIntoView({ block: "start" });
@@ -517,8 +536,7 @@ function ingest(record, filename, key, pages, total, isPdf) {
   if (pages.length) temp.set(key, pages);
   const additions = suggest(pages.filter(page => !page.scan), filename, key);
   for (const evidence of additions) {
-    const exists = record.docs.some(doc => doc.fileId === key &&
-      (doc.page === evidence.page || (normalize(doc.label) === normalize(evidence.label) && doc.type === evidence.type)));
+    const exists = record.docs.some(doc => doc.fileId === key && doc.page === evidence.page);
     if (!exists) record.docs.push(evidence);
   }
   const scans = pages.filter(page => page.scan).length;
@@ -879,7 +897,17 @@ const actions = {
     renderSummary();
   },
   "view-text": target => showText(target.dataset.id),
-  "ocr": target => runOcr(target.dataset.id)
+  "ocr": target => runOcr(target.dataset.id),
+  "confirm-months": target => {
+    const record = current();
+    const type = target.dataset.field === "teacherMonths" ? "teacher" : "job";
+    const { seal } = experienceReview(record, type);
+    if (!seal) return;
+    record[type + "Seal"] = seal;
+    invalidate(record);
+    renderRubric();
+    renderSummary();
+  }
 };
 
 document.addEventListener("click", event => {
@@ -891,7 +919,17 @@ $("#details-form").addEventListener("input", event => {
   const input = event.target;
   const record = current();
   if (input.name === "dni") input.value = input.value.replace(/\D/g, "").slice(0, 10);
+  const newCourse = input.name === "course" && courseKey(record.course) !== courseKey(input.value);
   if (fields.includes(input.name)) record[input.name] = input.value;
+  if (newCourse) {
+    for (const doc of record.docs.filter(isValid)) {
+      doc.state = "pending";
+      doc.verified = false;
+    }
+    record.teacherSeal = null;
+    record.jobSeal = null;
+    renderRubric();
+  }
   invalidate(record);
   renderSummary();
 });
@@ -904,10 +942,17 @@ $("#notes").addEventListener("input", event => {
 $("#rubric").addEventListener("input", event => {
   const input = event.target;
   const field = input.dataset.months;
-  if (!field || !input.validity.valid) return;
+  if (!field) return;
+  const target = $(`#rubric [data-action=confirm-months][data-field=${field}]`);
+  if (!input.validity.valid) {
+    target.disabled = true;
+    return;
+  }
   const record = current();
+  if (record[field] !== input.value) record[field === "teacherMonths" ? "teacherSeal" : "jobSeal"] = null;
   record[field] = input.value;
   invalidate(record);
+  updateExperienceButton(target, record);
   const result = score(record);
   $("#rubric [data-group=experience] .rubric-points").textContent = fmt(result.experience) + " / 3";
   renderSummary();
@@ -917,6 +962,7 @@ $("#rubric").addEventListener("change", event => {
   const field = input.dataset.months;
   if (field && !input.validity.valid) {
     input.value = current()[field];
+    updateExperienceButton($(`#rubric [data-action=confirm-months][data-field=${field}]`), current());
     toast("Ingresá los meses como un número entero entre 0 y 12.000.");
   }
 });
