@@ -1,5 +1,6 @@
 import { annex, blankRecord, cleanRecord, count, courseKey, driveLinks, experienceReview, fields, fingerprint, fmt, id, isValid, normalize, rubric, score, statusLabels, suggest, types } from "./rules.mjs";
 import { createHelp, help } from "./help.mjs";
+import { connectWorkspace, SharedConflict } from "./shared-workspace.mjs";
 
 const $ = selector => document.querySelector(selector);
 const token = "valoracion-fp-anexo-viii-v1";
@@ -14,6 +15,14 @@ let modalSave;
 let toastTimer;
 let importBusy = false;
 let restoreBusy = false;
+let modalBusy = false;
+let commission;
+let member;
+let syncBusy = false;
+let syncTimer;
+let syncMessage = "";
+const sharedRows = new Map();
+const conflicts = new Set();
 
 function el(tag, content, attributes = {}) {
   const element = document.createElement(tag);
@@ -73,6 +82,12 @@ const hasContent = record => record.sample || fields.some(field => record[field]
 const savedRecords = () => records.filter(hasContent);
 
 function store() {
+  if (member) {
+    updateCommissionBar();
+    clearTimeout(syncTimer);
+    if (unsavedRecords().some(record => !conflicts.has(record.id))) syncTimer = setTimeout(saveShared, 900);
+    return;
+  }
   try {
     sessionStorage.setItem(token, JSON.stringify({ records, currentId }));
   } catch {
@@ -102,6 +117,328 @@ function initial() {
   }
 }
 
+function unsavedRecords() {
+  return savedRecords().filter(record => sharedRows.get(record.id)?.signature !== JSON.stringify(record));
+}
+
+function updateCommissionBar() {
+  $("#commission-label").textContent = member ? "Espacio de la comisión" : "Trabajo en esta pestaña";
+  $("#storage-note").textContent = member
+    ? "El equipo comparte las fichas y los enlaces. Los PDF originales se leen en el navegador."
+    : "Los archivos se leen en este navegador. Exportá un respaldo desde Aspirantes para retomar el trabajo local.";
+  const pending = member ? unsavedRecords() : [];
+  let status = "Ingresá para ver y editar los aspirantes del equipo.";
+  if (member) {
+    status = syncMessage || (syncBusy ? "Sincronizando…" : pending.length ? "Cambios pendientes de guardar." : "Evaluaciones guardadas y disponibles para el equipo.");
+  }
+  if ($("#commission-status").textContent !== status) $("#commission-status").textContent = status;
+  for (const [action, visible, disabled] of [
+    ["login", !member, false], ["save", Boolean(member), syncBusy || !pending.some(record => !conflicts.has(record.id))],
+    ["refresh", Boolean(member), syncBusy], ["resolve", conflicts.size > 0, syncBusy],
+    ["members", Boolean(member?.admin), false], ["logout", Boolean(member), syncBusy]
+  ]) {
+    const control = $(`[data-action=commission-${action}]`);
+    control.hidden = !visible;
+    control.disabled = disabled;
+  }
+}
+
+function loadSharedRows(rows, { discardConflicts = false } = {}) {
+  const pending = new Map(unsavedRecords().filter(record => !discardConflicts || !conflicts.has(record.id)).map(record => [record.id, record]));
+  const blank = current() && !hasContent(current()) ? current() : null;
+  const oldRows = new Map(sharedRows);
+  sharedRows.clear();
+  records = [];
+  for (const row of rows) {
+    const record = cleanRecord(row.evaluation);
+    if (!record || record.id !== row.id) continue;
+    const edited = pending.get(record.id);
+    if (edited) {
+      if (oldRows.has(record.id)) sharedRows.set(record.id, oldRows.get(record.id));
+      pending.delete(record.id);
+    } else {
+      sharedRows.set(record.id, { revision: row.revision, signature: JSON.stringify(record) });
+    }
+    records.push(edited || record);
+  }
+  for (const [recordId, record] of pending) {
+    if (oldRows.has(recordId)) sharedRows.set(recordId, oldRows.get(recordId));
+    records.push(record);
+  }
+  if (blank) records.push(blank);
+  keepCurrent();
+  if (discardConflicts) conflicts.clear();
+}
+
+function keepCurrent() {
+  if (current()) return;
+  if (!records.length) records.push(blankRecord());
+  currentId = records[0].id;
+}
+
+async function activateCommission() {
+  const identity = await commission.open();
+  if (!identity) return false;
+  const rows = await commission.list();
+  member = identity;
+  records = [];
+  currentId = undefined;
+  loadSharedRows(rows);
+  temp.clear();
+  pdfInputs.clear();
+  syncMessage = "";
+  render();
+  openPage("aspirantes");
+  return true;
+}
+
+function leaveCommission() {
+  member = undefined;
+  records = [];
+  currentId = undefined;
+  clearTimeout(syncTimer);
+  sharedRows.clear();
+  conflicts.clear();
+  syncMessage = "";
+  temp.clear();
+  pdfInputs.clear();
+  $("#print-sheet").replaceChildren();
+  $("#import-status").hidden = true;
+  initial();
+  render();
+  page();
+}
+
+async function saveShared() {
+  if (!member || syncBusy) return;
+  clearTimeout(syncTimer);
+  const pending = unsavedRecords().filter(record => !conflicts.has(record.id))
+    .map(record => ({ recordId: record.id, signature: JSON.stringify(record) }));
+  if (!pending.length) return;
+  syncBusy = true;
+  syncMessage = "";
+  let saveFailed = false;
+  updateCommissionBar();
+  try {
+    for (const { recordId, signature } of pending) {
+      try {
+        const row = await commission.save(JSON.parse(signature), sharedRows.get(recordId)?.revision);
+        sharedRows.set(recordId, { revision: row.revision, signature });
+      } catch (error) {
+        if (!(error instanceof SharedConflict)) throw error;
+        conflicts.add(recordId);
+      }
+    }
+  } catch {
+    saveFailed = true;
+  } finally {
+    syncBusy = false;
+    syncMessage = conflicts.size
+      ? "Una ficha cambió en otra sesión. Podés guardar un respaldo de tu copia o abrir la versión compartida."
+      : saveFailed ? "No se pudo guardar. Tus cambios siguen abiertos en esta pestaña." : "";
+    updateCommissionBar();
+    if (!saveFailed && unsavedRecords().some(record => !conflicts.has(record.id))) syncTimer = setTimeout(saveShared, 200);
+  }
+}
+
+async function refreshShared({ discardConflicts = false } = {}) {
+  if (!member || syncBusy || importBusy || restoreBusy) return;
+  if (unsavedRecords().length && !discardConflicts) {
+    toast("Guardá los cambios de esta pestaña antes de actualizar la lista.");
+    return;
+  }
+  syncBusy = true;
+  updateCommissionBar();
+  try {
+    const identity = await commission.open();
+    if (!identity) {
+      if (unsavedRecords().length) throw new Error("Hay cambios pendientes y falta acceso.");
+      await commission.signOut().catch(() => {});
+      leaveCommission();
+      toast("Tu sesión terminó o el acceso fue retirado.");
+      return;
+    }
+    loadSharedRows(await commission.list(), { discardConflicts });
+    member = identity;
+    syncMessage = "";
+    if ($("#applicants").hidden) render();
+    else {
+      renderSummary();
+      renderList();
+    }
+  } catch {
+    syncMessage = "No se pudo actualizar la lista compartida.";
+  } finally {
+    syncBusy = false;
+    updateCommissionBar();
+    if (member && unsavedRecords().some(record => !conflicts.has(record.id))) store();
+  }
+}
+
+async function removeShared(items) {
+  if (syncBusy) return "Esperá a que termine la sincronización.";
+  if (items.some(item => conflicts.has(item.id))) return "Actualizá la ficha que cambió antes de borrarla.";
+  const selection = items.filter(item => sharedRows.has(item.id)).map(item => ({
+    id: item.id, revision: sharedRows.get(item.id).revision
+  }));
+  syncBusy = true;
+  updateCommissionBar();
+  try {
+    await commission.remove(selection);
+    for (const { id: removedId } of selection) sharedRows.delete(removedId);
+  } catch (error) {
+    return error instanceof SharedConflict
+      ? "Alguien cambió la lista. Cerrá esta confirmación y actualizala antes de borrar."
+      : "No se pudo borrar en el espacio de la comisión. Volvé a intentarlo.";
+  } finally {
+    syncBusy = false;
+    updateCommissionBar();
+  }
+}
+
+function loginCommission() {
+  if (importBusy || restoreBusy) {
+    toast("Esperá a que termine la importación antes de ingresar.");
+    return;
+  }
+  if (commission && sessionStorage.getItem("evaluador-fp-activar-cuenta")) {
+    passwordDialog();
+    return;
+  }
+  modal("Ingresar a la comisión", "Ingresar", [
+    labeled("email", "Correo autorizado", { type: "email", required: "", autocomplete: "username" }),
+    labeled("password", "Contraseña", { type: "password", required: "", autocomplete: "current-password" })
+  ], async data => {
+    try {
+      commission = await connectWorkspace();
+      await commission.signIn(data.get("email").trim(), data.get("password"));
+      if (!await activateCommission()) {
+        await commission.signOut();
+        return "Esta cuenta todavía no tiene acceso a la comisión.";
+      }
+    } catch {
+      return "No se pudo ingresar. Revisá el correo y la contraseña o pedí un nuevo enlace a quien administra los accesos.";
+    }
+  });
+}
+
+async function logoutCommission() {
+  if (syncBusy || importBusy || restoreBusy) return;
+  if (unsavedRecords().length) {
+    toast("Guardá los cambios o resolvé las fichas modificadas antes de cerrar sesión.");
+    return;
+  }
+  try {
+    await commission.signOut();
+    leaveCommission();
+  } catch {
+    toast("No se pudo cerrar la sesión. Volvé a intentarlo.");
+  }
+}
+
+function resolveShared() {
+  if (!conflicts.size || syncBusy) return;
+  modal("Abrir la versión compartida", "Abrir versión compartida", [
+    el("p", "Esto reemplaza tus cambios pendientes en las fichas en conflicto. Si querés conservar tu copia, podés exportar un respaldo antes de continuar.")
+  ], async () => {
+    await refreshShared({ discardConflicts: true });
+    if (conflicts.size) return "La versión actual todavía no pudo cargarse.";
+  });
+}
+
+function passwordDialog() {
+  modal("Creá tu contraseña", "Guardar e ingresar", [
+    el("p", "Usá al menos 12 caracteres. La contraseña te permitirá volver a ingresar con tu correo."),
+    labeled("password", "Contraseña nueva", { type: "password", required: "", minlength: 12, autocomplete: "new-password" })
+  ], async data => {
+    try {
+      await commission.setPassword(data.get("password"));
+      sessionStorage.removeItem("evaluador-fp-activar-cuenta");
+      if (!await activateCommission()) return "La cuenta todavía no tiene acceso a la comisión.";
+    } catch {
+      return "No se pudo guardar la contraseña. Probá con otra contraseña de al menos 12 caracteres.";
+    }
+  });
+}
+
+async function commissionAccess() {
+  const invitation = new URLSearchParams(location.hash.slice(1));
+  const setup = invitation.get("activar");
+  const invite = invitation.get("invitacion");
+  if (setup || invite) history.replaceState(null, "", "#aspirantes");
+  try {
+    commission = await connectWorkspace();
+    if (setup || invite) {
+      await commission.accept(setup ? await commission.setup(setup) : invite);
+      sessionStorage.setItem("evaluador-fp-activar-cuenta", "1");
+      passwordDialog();
+    } else if (sessionStorage.getItem("evaluador-fp-activar-cuenta") && await commission.open()) {
+      passwordDialog();
+    } else {
+      await activateCommission();
+    }
+  } catch {
+    if (setup || invite) toast("Este enlace de acceso venció o ya se usó. Pedí uno nuevo a quien administra los accesos.");
+  }
+}
+
+async function manageMembers() {
+  if (!member?.admin) return;
+  let members;
+  try {
+    members = await commission.members();
+  } catch {
+    toast("No se pudieron consultar los accesos.");
+    return;
+  }
+  const list = el("ul", null, { class: "commission-members" });
+  for (const item of members) {
+    const entry = el("li");
+    entry.append(el("span", item.email + (item.email === member.email ? " · Administrador" : "")));
+    if (item.email !== member.email) {
+      const remove = button("Retirar acceso", "remove-member", "button danger compact");
+      remove.addEventListener("click", () => {
+        $("#modal").addEventListener("close", () => modal("¿Retirar acceso a la comisión?", "Retirar acceso", [
+          el("p", "Se retirará el acceso a " + item.email + ". Sus fichas guardadas seguirán disponibles para el equipo.")
+        ], async () => {
+          try {
+            await commission.revoke(item.user_id);
+            toast("Acceso retirado.");
+          } catch {
+            return "No se pudo retirar el acceso.";
+          }
+        }, { destructive: true }), { once: true });
+        $("#modal").close();
+      });
+      entry.append(remove);
+    }
+    list.append(entry);
+  }
+  const secret = labeled("link", "Enlace personal para copiar", { readonly: "" });
+  secret.hidden = true;
+  const copyHelp = el("p", null, { role: "status", hidden: "" });
+  modal("Administrar accesos", "Generar invitación", [
+    list, labeled("email", "Correo de la persona que querés autorizar", { type: "email", required: "" }),
+    secret, copyHelp
+  ], async data => {
+    const email = data.get("email").trim().toLowerCase();
+    if (email === member.email) return "Tu cuenta ya es la administradora de la comisión.";
+    try {
+      const token = await commission.invite(email);
+      const url = new URL(location.href);
+      url.hash = "invitacion=" + encodeURIComponent(token);
+      secret.querySelector("input").value = url.href;
+      secret.hidden = false;
+      copyHelp.hidden = false;
+      copyHelp.textContent = "Compartí este enlace de un solo uso por privado con " + email + ".";
+      secret.querySelector("input").select();
+      return true;
+    } catch {
+      return "No se pudo generar la invitación. Revisá el correo y volvé a intentar.";
+    }
+  });
+}
+
 function openPage(tab) {
   window.location.hash = tab;
   page();
@@ -117,7 +454,10 @@ function page() {
     if (link.dataset.tab === area) link.setAttribute("aria-current", "page");
     else link.removeAttribute("aria-current");
   }
-  if (area === "aspirantes") renderList();
+  if (area === "aspirantes") {
+    renderList();
+    if (member && !unsavedRecords().length) refreshShared();
+  }
 }
 
 function newRecord() {
@@ -141,15 +481,20 @@ function confirmDelete(all) {
   }
   if (all ? !total : !record || !hasContent(record)) return;
 
+  const place = member ? " del espacio de la comisión." : " de esta pestaña.";
   const summary = all
-    ? "Se " + (total === 1 ? "borrará 1 evaluación" : "borrarán " + total + " evaluaciones") + " de esta pestaña."
-    : "Se borrarán los datos y antecedentes de " + (record.name.trim() || "la evaluación abierta") + " en esta pestaña.";
+    ? "Se " + (total === 1 ? "borrará 1 evaluación" : "borrarán " + total + " evaluaciones") + place
+    : "Se borrarán los datos y antecedentes de " + (record.name.trim() || "la evaluación abierta") + place;
   modal(
     all ? "¿Seguro que querés borrar todas las evaluaciones?" : "¿Seguro que querés borrar esta evaluación?",
     all ? "Borrar todo" : "Borrar evaluación",
     [el("p", summary), el("p", "Para recuperar una evaluación borrada necesitás un respaldo JSON guardado.")],
-    () => {
+    async () => {
       if (importBusy || restoreBusy) return "Esperá a que termine la importación para borrar datos.";
+      if (member) {
+        const error = await removeShared(all ? savedRecords() : [record]);
+        if (error) return error;
+      }
       records = all ? [] : records.filter(item => item.id !== record.id);
       if (!current()) {
         const blank = records.find(item => !hasContent(item)) || blankRecord();
@@ -169,7 +514,7 @@ function confirmDelete(all) {
       if (all) $("#search").value = "";
       store();
       render();
-      toast(all ? "Se borraron las evaluaciones de esta pestaña." : "Evaluación borrada.");
+      toast(all ? "Se borraron las evaluaciones" + place : "Evaluación borrada.");
       queueMicrotask(() => (all ? $("#search") : $("#details-form").elements.name).focus());
     },
     { destructive: true }
@@ -190,6 +535,7 @@ function render() {
   renderFiles();
   renderRubric();
   renderSummary();
+  updateCommissionBar();
   if (!$("#applicants").hidden) renderList();
 }
 
@@ -739,6 +1085,10 @@ function showText(fileId) {
 }
 
 function sample() {
+  if (member) {
+    toast("Podés abrir el caso ficticio desde otra pestaña sin iniciar sesión.");
+    return;
+  }
   let record = records.find(item => item.sample);
   if (!record) {
     record = Object.assign(blankRecord(), {
@@ -785,7 +1135,7 @@ async function restore(file) {
     if (file.size > 15 * 1024 * 1024) throw new Error("large");
     const incoming = JSON.parse(await file.text());
     if (incoming.format !== token || !Array.isArray(incoming.records)) throw new Error("invalid");
-    const source = incoming.records.slice(0, 500).map(cleanRecord).filter(Boolean);
+    const source = incoming.records.slice(0, 500).map(cleanRecord).filter(record => record && (!member || !record.sample));
     if (!source.length) {
       toast("El respaldo no contiene evaluaciones.");
       return;
@@ -797,7 +1147,10 @@ async function restore(file) {
       const signature = snapshot(record);
       if (fingerprints.has(signature)) continue;
       fingerprints.add(signature);
-      if (records.some(existing => existing.id === record.id)) record.id = id();
+      if (records.some(existing => existing.id === record.id)) {
+        if (member) continue;
+        record.id = id();
+      }
       records.push(record);
       added++;
     }
@@ -878,7 +1231,13 @@ const actions = {
   "delete-all": () => confirmDelete(true),
   files: () => { if (!importBusy) $("#file-input").click(); },
   restore: () => $("#restore-input").click(),
-  close: () => $("#modal").close(),
+  close: () => { if (!modalBusy) $("#modal").close(); },
+  "commission-login": loginCommission,
+  "commission-save": saveShared,
+  "commission-refresh": () => refreshShared(),
+  "commission-resolve": resolveShared,
+  "commission-members": manageMembers,
+  "commission-logout": logoutCommission,
   "new-evidence": target => evidenceDialog(null, target.dataset.type),
   "edit-evidence": target => evidenceDialog(current().docs.find(doc => doc.id === target.dataset.id)),
   "open-record": target => {
@@ -966,14 +1325,25 @@ $("#rubric").addEventListener("change", event => {
     toast("Ingresá los meses como un número entero entre 0 y 12.000.");
   }
 });
-$("#modal-form").addEventListener("submit", event => {
+$("#modal-form").addEventListener("submit", async event => {
   event.preventDefault();
-  const error = modalSave?.(new FormData(event.target));
-  if (error) {
-    $("#modal-error").textContent = error;
-    $("#modal-error").hidden = false;
-  } else $("#modal").close();
+  if (modalBusy) return;
+  modalBusy = true;
+  $("#modal-submit").disabled = true;
+  try {
+    const error = await modalSave?.(new FormData(event.target));
+    if (error === true) {
+      $("#modal-error").hidden = true;
+    } else if (error) {
+      $("#modal-error").textContent = error;
+      $("#modal-error").hidden = false;
+    } else $("#modal").close();
+  } finally {
+    modalBusy = false;
+    $("#modal-submit").disabled = false;
+  }
 });
+$("#modal").addEventListener("cancel", event => { if (modalBusy) event.preventDefault(); });
 $("#modal").addEventListener("close", () => {
   modalSave = null;
   $("#modal-body").replaceChildren();
@@ -996,8 +1366,15 @@ drop.addEventListener("drop", event => {
   addFiles(event.dataTransfer.files);
 });
 window.addEventListener("hashchange", page);
+window.addEventListener("focus", () => {
+  if (member && !$("#applicants").hidden && !$("#modal").open && !unsavedRecords().length) refreshShared();
+});
+window.addEventListener("beforeunload", event => {
+  if (member && unsavedRecords().length) event.preventDefault();
+});
 
 installHelp();
 initial();
 render();
 page();
+commissionAccess();

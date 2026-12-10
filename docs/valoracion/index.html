@@ -7,6 +7,7 @@
   <meta name="description" content="Herramienta de la comisión para valorar títulos y antecedentes con la grilla del Anexo VIII.">
   <title>Evaluador de títulos y antecedentes</title>
   <link rel="stylesheet" href="./styles.css">
+  <script defer src="./vendor/supabase-2.120.0.js"></script>
   <script type="module" src="./app.mjs"></script>
 </head>
 <body>
@@ -29,6 +30,20 @@
   </header>
 
   <main class="shell">
+    <section class="commission-bar" aria-label="Espacio de la comisión">
+      <div>
+        <strong id="commission-label">Trabajo en esta pestaña</strong>
+        <p id="commission-status" role="status">Ingresá para ver y editar los aspirantes del equipo.</p>
+      </div>
+      <div class="button-row">
+        <button class="button primary compact" type="button" data-action="commission-login">Ingresar a la comisión</button>
+        <button class="button secondary compact" type="button" data-action="commission-save" hidden>Guardar cambios</button>
+        <button class="button secondary compact" type="button" data-action="commission-refresh" hidden>Actualizar lista</button>
+        <button class="button secondary compact" type="button" data-action="commission-resolve" hidden>Ver versión compartida</button>
+        <button class="button secondary compact" type="button" data-action="commission-members" hidden>Administrar accesos</button>
+        <button class="button ghost compact" type="button" data-action="commission-logout" hidden>Cerrar sesión</button>
+      </div>
+    </section>
     <div id="evaluation">
       <div class="page-heading">
         <div>
@@ -135,7 +150,7 @@
               <button type="button" class="button secondary full" data-action="print">Imprimir ficha / PDF</button>
             </div>
           </section>
-          <p class="local-note"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3m-4 4v3"/></svg> Los archivos se leen en este navegador. Exportá un respaldo desde Aspirantes para retomar el trabajo.</p>
+          <p class="local-note"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3m-4 4v3"/></svg><span id="storage-note">Los archivos se leen en este navegador. Exportá un respaldo desde Aspirantes para retomar el trabajo local.</span></p>
         </aside>
       </div>
     </div>
@@ -188,7 +203,9 @@
           <ul class="guide-notes">
             <li><strong>Ayuda por ítem.</strong> Pasá el puntero por el signo de pregunta, enfocalo con Tab o tocá el icono en el celular.</li>
             <li><strong>Practicar.</strong> Usá <b>Cargar ejemplo</b> en Evaluación para revisar un legajo ficticio.</li>
-            <li><strong>Guardar para continuar.</strong> En <b>Aspirantes</b>, guardá un respaldo JSON para retomarlo con <b>Importar respaldo</b>. Usá el CSV para consultar la planilla en Excel.</li>
+            <li><strong>Trabajar en equipo.</strong> Abrí tu invitación personal, creá una contraseña e ingresá a la comisión. Las fichas se guardan automáticamente. En <b>Aspirantes</b> podés actualizar la lista y abrir los cambios del equipo.</li>
+            <li><strong>Compartir la documentación.</strong> Las fichas conservan las referencias y los enlaces de Drive. Para abrir los PDF originales, cada integrante necesita acceso a esos archivos.</li>
+            <li><strong>Guardar una copia.</strong> En <b>Aspirantes</b> podés exportar un respaldo JSON o un CSV. Si trabajás sin iniciar sesión, usá <b>Importar respaldo</b> para recuperar tus fichas en otra pestaña.</li>
             <li><strong>Borrar una evaluación.</strong> Abrila y elegí <b>Borrar evaluación</b>. La ventana de confirmación identifica el registro que vas a borrar.</li>
             <li><strong>Borrar todas.</strong> En <b>Aspirantes</b>, elegí <b>Borrar todo</b> y revisá cuántas evaluaciones se eliminarán antes de confirmar.</li>
           </ul>
