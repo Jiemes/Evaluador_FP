@@ -1,12 +1,12 @@
-import { annex, blankRecord, cleanRecord, count, courseKey, driveLinks, experienceReview, fields, fingerprint, fmt, id, isValid, normalize, rubric, score, statusLabels, suggest, types } from "./rules.mjs";
-import { createHelp, help } from "./help.mjs";
-import { connectWorkspace, SharedConflict } from "./shared-workspace.mjs";
+import { annex, blankRecord, cleanRecord, count, courseKey, driveLinks, experienceReview, fields, fingerprint, fmt, id, isValid, normalize, quickValues, rubric, score, statusLabels, suggest, types } from "./rules.mjs?v=20261217b";
+import { createHelp, help } from "./help.mjs?v=20261217b";
+import { connectWorkspace, SharedConflict } from "./shared-workspace.mjs?v=20261217b";
 
 const $ = selector => document.querySelector(selector);
 const token = "valoracion-fp-anexo-viii-v1";
 const labels = {
   name: "Apellido y nombre", dni: "DNI", school: "Establecimiento", region: "Región",
-  district: "Distrito", course: "Espacio curricular o módulo", hours: "Horas reloj / módulos", date: "Fecha de evaluación"
+  district: "Distrito", course: "Espacio curricular, módulo o cargo", hours: "Horas reloj / módulos", date: "Fecha de evaluación"
 };
 const temp = new Map();
 let records = [];
@@ -61,7 +61,7 @@ function installHelp() {
     const card = el("section", null, { class: "guide-example" });
     const [description, example] = help[group.id];
     const note = el("p", null, { class: "guide-example-note" });
-    note.append(el("strong", "Ejemplo"), document.createTextNode(" " + example));
+    note.append(el("strong", "Ejemplo"), document.createTextNode(" · " + example));
     card.append(el("h3", group.name), el("p", description), note);
     return card;
   }));
@@ -76,9 +76,10 @@ function anchor(text, href) {
 }
 
 const current = () => records.find(record => record.id === currentId);
+const hasQuick = record => record.quick.title !== "pending" || record.quick.training || record.quick.course || record.quick.experience;
+const hasDetail = record => record.docs.length || record.files.length || record.teacherMonths.trim() || record.jobMonths.trim();
 const hasContent = record => record.sample || fields.some(field => record[field].trim())
-  || record.notes.trim() || record.teacherMonths.trim() || record.jobMonths.trim()
-  || record.docs.length || record.files.length || record.links.length;
+  || record.notes.trim() || hasQuick(record) || hasDetail(record) || record.links.length;
 const savedRecords = () => records.filter(hasContent);
 
 function store() {
@@ -112,7 +113,7 @@ function initial() {
     records = [];
   }
   if (!current()) {
-    if (!records.length) records.push(blankRecord());
+    if (!records.length) records.push(blankRecord("quick"));
     currentId = records[0].id;
   }
 }
@@ -124,8 +125,9 @@ function unsavedRecords() {
 function updateCommissionBar() {
   $("#commission-label").textContent = member ? "Espacio de la comisión" : "Trabajo en esta pestaña";
   $("#storage-note").textContent = member
-    ? "El equipo comparte las fichas y los enlaces. Los PDF originales se leen en el navegador."
-    : "Los archivos se leen en este navegador. Exportá un respaldo desde Aspirantes para retomar el trabajo local.";
+    ? "Tu ficha se guarda para el equipo. Podés dejar los originales en Drive."
+    : "Sin iniciar sesión, trabajás solo en esta pestaña. Guardá un respaldo antes de cerrarla.";
+  $("[data-action=demo]").hidden = Boolean(member);
   const pending = member ? unsavedRecords() : [];
   let status = "Ingresá para ver y editar los aspirantes del equipo.";
   if (member) {
@@ -172,7 +174,7 @@ function loadSharedRows(rows, { discardConflicts = false } = {}) {
 
 function keepCurrent() {
   if (current()) return;
-  if (!records.length) records.push(blankRecord());
+  if (!records.length) records.push(blankRecord("quick"));
   currentId = records[0].id;
 }
 
@@ -188,7 +190,7 @@ async function activateCommission() {
   pdfInputs.clear();
   syncMessage = "";
   render();
-  openPage("aspirantes");
+  openPage(location.hash === "#ayuda" ? "ayuda" : "aspirantes");
   return true;
 }
 
@@ -261,11 +263,7 @@ async function refreshShared({ discardConflicts = false } = {}) {
     loadSharedRows(await commission.list(), { discardConflicts });
     member = identity;
     syncMessage = "";
-    if ($("#applicants").hidden) render();
-    else {
-      renderSummary();
-      renderList();
-    }
+    render();
   } catch {
     syncMessage = "No se pudo actualizar la lista compartida.";
   } finally {
@@ -454,15 +452,41 @@ function page() {
     if (link.dataset.tab === area) link.setAttribute("aria-current", "page");
     else link.removeAttribute("aria-current");
   }
+  if (area === "evaluacion" && current() && $("#details-form").dataset.record !== currentId) render();
   if (area === "aspirantes") {
     renderList();
     if (member && !unsavedRecords().length) refreshShared();
   }
 }
 
+function sameCall() {
+  const previous = current();
+  if (!previous.name.trim() || !previous.course.trim() || previous.sample) return;
+  const context = ["school", "region", "district", "course", "hours"];
+  modal("Otro aspirante de esta convocatoria", "Crear ficha", [
+    el("p", context.map(key => previous[key]).filter(Boolean).join(" · ")),
+    el("p", "Solo se copiarán los datos de la convocatoria. Revisá en Aspirantes si ya existe una ficha para esta persona."),
+    labeled("name", "Apellido y nombre del nuevo aspirante", { required: "", maxlength: 120 })
+  ], data => {
+    const name = data.get("name").trim();
+    if (!name) return "Escribí el apellido y nombre.";
+    const next = blankRecord("quick");
+    for (const field of context) next[field] = previous[field];
+    next.name = name;
+    records.push(next);
+    currentId = next.id;
+    $("#import-status").hidden = true;
+    store();
+    render();
+    window.scrollTo({ top: 0 });
+    toast("Ficha creada. Revisá los datos de la convocatoria.");
+  });
+}
+
 function newRecord() {
   const blank = records.find(record => !hasContent(record));
-  const record = blank || blankRecord();
+  const record = blank || blankRecord("quick");
+  record.mode = "quick";
   if (!blank) records.push(record);
   currentId = record.id;
   $("#import-status").hidden = true;
@@ -497,7 +521,7 @@ function confirmDelete(all) {
       }
       records = all ? [] : records.filter(item => item.id !== record.id);
       if (!current()) {
-        const blank = records.find(item => !hasContent(item)) || blankRecord();
+        const blank = records.find(item => !hasContent(item)) || blankRecord("quick");
         if (!records.includes(blank)) records.push(blank);
         currentId = blank.id;
       }
@@ -532,6 +556,12 @@ function render() {
   const form = $("#details-form");
   for (const field of fields) form.elements[field].value = record[field];
   $("#notes").value = record.notes;
+  if (form.dataset.record !== record.id) {
+    form.dataset.record = record.id;
+    $("#extra-fields").open = fields.some(key => !["course", "name"].includes(key) && record[key].trim());
+    $("#optional-documents").open = Boolean(record.files.length);
+  }
+  renderMode(record);
   renderFiles();
   renderRubric();
   renderSummary();
@@ -543,6 +573,7 @@ function renderSummary() {
   const record = current();
   const result = score(record);
   $("#nav-count").textContent = savedRecords().length;
+  $("[data-action=same-call]").hidden = record.sample || !record.name.trim() || !record.course.trim();
   $("[data-action=delete-current]").disabled = !hasContent(record);
   $("#score-status").textContent = record.reviewed ? "Revisión registrada" : "En revisión";
   $("#score-total").textContent = result.total === null ? "—" : fmt(result.total);
@@ -555,11 +586,67 @@ function renderSummary() {
   const gate = $("#gate");
   gate.classList.toggle("ok", Boolean(result.title));
   if (record.reviewed && !result.title) gate.textContent = "La comisión registró que el título excluyente quedó sin acreditar.";
+  else if (record.mode === "quick" && record.quick.title === "pending") gate.textContent = "Verificá el título antes de registrar la revisión. Mientras tanto, la ficha queda en borrador.";
+  else if (record.mode === "quick" && !result.title) gate.textContent = "Sin título acreditado, la ficha queda sin puntaje total. Confirmalo solo si lo resolvió la comisión.";
   else if (!result.title) gate.textContent = "El puntaje total requiere un título habilitante validado.";
   else if (result.ambiguousCertificates) gate.textContent = "Hay constancias con el mismo nombre. Compará sus respaldos y registrá los identificadores de las distintas.";
   else if (result.pending || result.incompleteExperience) gate.textContent = "Título validado. Quedan antecedentes o períodos por revisar.";
   else gate.textContent = "Título habilitante validado.";
   $("[data-action=complete]").textContent = record.reviewed ? "Reabrir revisión" : "Registrar revisión";
+}
+
+const titleLabels = { pending: "Por verificar", valid: "Acreditado · 5,00", missing: "Sin acreditar" };
+const quickHints = {
+  title: "Verificá el título exigido para el espacio o cargo.",
+  training: "0,50 por certificación pertinente. Máximo 1.",
+  course: "0,25 por curso específico de más de 30 módulos. Máximo 1.",
+  experience: "1 punto por cada 36 meses completos por ítem. Máximo 3 en total."
+};
+
+function renderMode(record) {
+  const quick = record.mode === "quick";
+  for (const control of document.querySelectorAll("[data-mode]")) {
+    control.setAttribute("aria-pressed", String(control.dataset.mode === record.mode));
+  }
+  $("#method-note").textContent = quick
+    ? "Elegí los puntos que verificaste en el legajo. No hace falta adjuntar archivos."
+    : "Agregá los antecedentes que revisaste. Podés hacerlo sin adjuntar archivos.";
+  $("#detail-tools").hidden = quick;
+  const container = $("#quick-scores");
+  container.hidden = !quick;
+  container.replaceChildren();
+  if (!quick) return;
+  for (const { id: key, name } of rubric) {
+    const row = el("div", null, { class: "quick-row" });
+    const label = el("label", name, { for: "quick-" + key });
+    const copy = el("div");
+    copy.append(captionWithHelp(label, key, name), el("small", quickHints[key], { id: "hint-" + key }));
+    const select = el("select", null, { id: "quick-" + key, "data-quick": key, "aria-describedby": "hint-" + key });
+    for (const value of quickValues[key]) {
+      const option = el("option", key === "title" ? titleLabels[value] : fmt(value), { value });
+      option.selected = value === record.quick[key];
+      select.append(option);
+    }
+    row.append(copy, select);
+    container.append(row);
+  }
+}
+
+function switchMode(target) {
+  const record = current();
+  const mode = target.dataset.mode;
+  if (record.mode === mode) return;
+  if (importBusy || restoreBusy) return toast("Esperá a que termine la lectura para cambiar la forma de carga.");
+  const apply = () => {
+    record.mode = mode;
+    invalidate(record);
+    render();
+  };
+  if (!record.reviewed && !hasQuick(record) && !hasDetail(record)) return apply();
+  modal("¿Cambiar la forma de carga?", "Cambiar", [
+    el("p", "Vas a usar " + target.textContent + ". Se conserva lo que cargaste en cada opción. Solo cuenta para el total la que elijas."),
+    el("p", "La ficha quedará en revisión. Controlá los puntajes y las observaciones antes de volver a registrarla.")
+  ], apply);
 }
 
 function documentRows(docs) {
@@ -587,6 +674,7 @@ function renderRubric() {
   const record = current();
   const result = score(record);
   const container = $("#rubric");
+  if (record.mode === "quick") return container.replaceChildren();
   const openRows = new Set([...container.querySelectorAll("details[open]")].map(node => node.dataset.group));
   const initial = !container.children.length;
   container.replaceChildren();
@@ -657,7 +745,7 @@ function renderFiles() {
   }
   if (record.links.length) {
     const list = el("div", null, { class: "file-area" });
-    list.append(el("small", "Abrí el enlace con tu cuenta de Drive, descargá los PDF y agregalos arriba."));
+    list.append(el("small", "Abrí el legajo con tu cuenta de Drive para consultar los originales."));
     record.links.forEach((link, index) => {
       const row = el("div", null, { class: "file-row" });
       row.append(anchor((link.folder ? "Carpeta" : "Archivo") + " de Drive " + (index + 1), link.url));
@@ -685,7 +773,7 @@ function renderList() {
   const query = normalize($("#search").value).trim();
   const saved = savedRecords();
   $("[data-action=delete-all]").disabled = !saved.length;
-  const items = saved.filter(record => !query || normalize([record.name, record.dni, record.course, record.district].join(" ")).includes(query));
+  const items = saved.filter(record => !query || normalize([record.name, record.dni, record.course, record.school, record.district].join(" ")).includes(query));
   rows.replaceChildren();
   if (!items.length) {
     const row = el("tr");
@@ -804,7 +892,7 @@ function complete() {
     return;
   }
   if (!record.name.trim() || !record.course.trim()) {
-    toast("Completá el nombre del aspirante y el espacio curricular.");
+    toast("Completá el nombre del aspirante y el espacio, módulo o cargo.");
     $("#details-form").elements[record.name.trim() ? "course" : "name"].focus();
     return;
   }
@@ -813,6 +901,11 @@ function complete() {
     return;
   }
   const result = score(record);
+  if (record.mode === "quick" && record.quick.title === "pending") {
+    toast("Verificá el título o dejá la ficha en revisión hasta recibir una respuesta.");
+    $("#quick-title").focus();
+    return;
+  }
   if (result.ambiguousCertificates) {
     toast("Compará las constancias del mismo nombre. Agregá sus identificadores o marcá las copias como No se computa.");
     $("#rubric-title").scrollIntoView({ block: "start" });
@@ -827,9 +920,9 @@ function complete() {
     el("p", result.title
       ? "La ficha registrará " + fmt(result.total) + " puntos sobre 10 con los antecedentes validados."
       : "La ficha registrará el requisito de título como no acreditado y quedará sin puntaje total."),
-    ...(record.files.some(file => file.scans || file.state === "Error de lectura" || file.total > 200)
+    ...(record.mode === "detail" && record.files.some(file => file.scans || file.state === "Error de lectura" || file.total > 200)
       ? [el("p", "Algunas páginas requieren revisión manual. Consultá los originales antes de confirmar.")] : []),
-    labeled("commission", "La comisión revisó el legajo y confirma esta valoración.", { type: "checkbox", required: "" })
+    labeled("commission", "Revisé los documentos del legajo y confirmo esta valoración.", { type: "checkbox", required: "" })
   ], () => {
     record.reviewed = true;
     store();
@@ -1036,7 +1129,7 @@ async function runOcr(fileId) {
 function linksDialog() {
   const record = current();
   modal("Agregar enlaces de Drive", "Guardar enlaces", [
-    el("p", "Podés pegar un correo completo o varios enlaces de Google Drive. La herramienta identifica los enlaces de carpetas y archivos."),
+    el("p", "Pegá los enlaces del legajo de este aspirante. También podés seleccionar el fragmento del correo que los contiene. Verificá que correspondan a esta convocatoria."),
     labeled("links", "Enlaces o texto del correo", { rows: 5, required: "", maxlength: 30000 }, "", "textarea")
   ], data => {
     const links = driveLinks(data.get("links"));
@@ -1091,17 +1184,12 @@ function sample() {
   }
   let record = records.find(item => item.sample);
   if (!record) {
-    record = Object.assign(blankRecord(), {
+    record = Object.assign(blankRecord("quick"), {
       sample: true, name: "Caso de ejemplo", school: "Centro de Formación Profesional (ficticio)", region: "10",
       district: "Mercedes", course: "Prácticas de cocina", hours: "72 h"
     });
-    const docs = [
-      ["Título de Profesorado.txt", "Título oficial de Profesorado en Artes Culinarias."],
-      ["Especialización.txt", "Especialización en Formación Técnica Gastronómica."],
-      ["Curso.txt", "Curso de buenas prácticas de manufactura.\nCarga horaria de 48 módulos."],
-      ["Experiencia profesional.txt", "Constancia laboral de experiencia profesional en el área de Gastronomía.\nSe certifican 72 meses de experiencia."]
-    ];
-    for (const [name, text] of docs) ingest(record, name, "demo-" + fingerprint(text), [{ number: 1, text, scan: false }], 0, false);
+    record.quick = { title: "valid", training: 0.5, course: 0.5, experience: 1 };
+    record.notes = "Verifiqué el profesorado afín en la pág. 4 y el postítulo en la pág. 7. Computé dos cursos de 40 módulos y 36 meses de trabajo en cocina. Dejé fuera un curso de 30 módulos.";
     const placeholder = records.findIndex(candidate => !hasContent(candidate));
     if (placeholder < 0) records.push(record);
     else records[placeholder] = record;
@@ -1111,7 +1199,7 @@ function sample() {
   store();
   render();
   openPage("evaluacion");
-  toast("Caso ficticio cargado con cuatro antecedentes para revisar.");
+  toast("Caso ficticio para practicar. Podés cambiar los puntos y revisar el total.");
 }
 
 function download(filename, content, type) {
@@ -1165,12 +1253,19 @@ async function restore(file) {
   }
 }
 
+function titleStatus(record, result) {
+  if (result.title) return "Acreditado";
+  if (record.mode === "quick") return titleLabels[record.quick.title];
+  return record.reviewed ? "Sin acreditar" : "Por verificar";
+}
+
 function csv() {
-  const rows = [[...fields.map(key => labels[key]), ...rubric.map(group => group.name), "Total", "Estado", "Caso ficticio", "Observaciones"]];
+  const rows = [[...fields.map(key => labels[key]), ...rubric.map(group => group.name), "Total", "Estado", "Caso ficticio", "Observaciones", "Forma de carga", "Requisito de título"]];
   for (const record of savedRecords()) {
     const result = score(record);
     rows.push([...fields.map(key => record[key]), ...rubric.map(group => fmt(result[group.id])),
-      result.total === null ? "" : fmt(result.total), rowState(record, result), record.sample ? "Sí" : "", record.notes]);
+      result.total === null ? "" : fmt(result.total), rowState(record, result), record.sample ? "Sí" : "", record.notes,
+      record.mode === "quick" ? "Carga rápida" : "Por constancia", titleStatus(record, result)]);
   }
   const escape = value => {
     const cell = String(value).replace(/\r\n|\r/g, "\n");
@@ -1207,7 +1302,7 @@ function printRecord() {
     body.append(row);
   }
   const total = el("tr");
-  total.append(el("td", "Total"), el("td", 10), el("td", result.total === null ? "Título sin acreditar o pendiente" : fmt(result.total)));
+  total.append(el("td", "Total"), el("td", 10), el("td", result.total === null ? "Título · " + titleStatus(record, result) : fmt(result.total)));
   body.append(total);
   table.append(head, body);
   const evidence = el("ul");
@@ -1219,13 +1314,18 @@ function printRecord() {
   const periods = el("p", "Meses netos de docencia: " + (record.teacherMonths || "—") + " · Meses netos de trabajo profesional: " + (record.jobMonths || "—"));
   const source = el("p");
   source.append(anchor("Documento base · Anexo VIII", annex));
-  $("#print-sheet").replaceChildren(header, subtitle, list, table, periods, el("h2", "Documentación revisada"),
-    evidence.childElementCount ? evidence : el("p", "Sin antecedentes registrados."),
-    el("h2", "Observaciones"), el("p", record.notes || "—"), source, el("p", "Comisión evaluadora", { class: "sig" }));
+  const detail = record.mode === "quick"
+    ? [el("p", "Carga rápida · " + (record.reviewed ? "Revisión del legajo confirmada" : "Borrador para revisión"))]
+    : [periods, el("h2", "Documentación revisada"), evidence.childElementCount ? evidence : el("p", "Sin antecedentes registrados.")];
+  $("#print-sheet").replaceChildren(header, subtitle, list, table, ...detail,
+    el("h2", "Observaciones"), el("p", record.notes || "—", { class: "print-notes" }), source, el("p", "Comisión evaluadora", { class: "sig" }));
   window.print();
 }
 
+window.addEventListener("afterprint", () => $("#print-sheet").replaceChildren());
+
 const actions = {
+  mode: switchMode, "same-call": sameCall, "print-guide": () => window.print(),
   demo: sample, new: newRecord, links: linksDialog, paste: pasteDialog, backup, csv, print: printRecord, complete,
   "delete-current": () => confirmDelete(false),
   "delete-all": () => confirmDelete(true),
@@ -1279,8 +1379,14 @@ $("#details-form").addEventListener("input", event => {
   const record = current();
   if (input.name === "dni") input.value = input.value.replace(/\D/g, "").slice(0, 10);
   const newCourse = input.name === "course" && courseKey(record.course) !== courseKey(input.value);
+  const previousCourse = record.course.trim();
   if (fields.includes(input.name)) record[input.name] = input.value;
   if (newCourse) {
+    if (previousCourse && hasQuick(record) && record.quick.title !== "pending") {
+      record.quick.title = "pending";
+      if (record.mode === "quick") toast("Cambiaste el espacio o cargo. Volvé a verificar el título y los demás rubros.");
+      renderMode(record);
+    }
     for (const doc of record.docs.filter(isValid)) {
       doc.state = "pending";
       doc.verified = false;
@@ -1289,6 +1395,16 @@ $("#details-form").addEventListener("input", event => {
     record.jobSeal = null;
     renderRubric();
   }
+  invalidate(record);
+  renderSummary();
+});
+$("#quick-scores").addEventListener("change", event => {
+  const key = event.target.dataset.quick;
+  const record = current();
+  if (record.mode !== "quick" || !Object.hasOwn(quickValues, key)) return;
+  const value = key === "title" ? event.target.value : Number(event.target.value);
+  if (!quickValues[key].includes(value)) return;
+  record.quick[key] = value;
   invalidate(record);
   renderSummary();
 });

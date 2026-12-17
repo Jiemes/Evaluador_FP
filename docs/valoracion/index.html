@@ -6,9 +6,9 @@
   <meta name="referrer" content="no-referrer">
   <meta name="description" content="Herramienta de la comisión para valorar títulos y antecedentes con la grilla del Anexo VIII.">
   <title>Evaluador de títulos y antecedentes</title>
-  <link rel="stylesheet" href="./styles.css">
+  <link rel="stylesheet" href="./styles.css?v=20261217b">
   <script defer src="./vendor/supabase-2.120.0.js"></script>
-  <script type="module" src="./app.mjs"></script>
+  <script type="module" src="./app.mjs?v=20261217b"></script>
 </head>
 <body>
   <header class="site-header">
@@ -49,7 +49,7 @@
         <div>
           <p class="eyebrow"><span></span> Comisión evaluadora</p>
           <h1>Valoración de títulos<br class="desktop-break"> y antecedentes</h1>
-          <p>Revisá la documentación y calculá el puntaje según el Anexo VIII.</p>
+          <p>Revisá el legajo en Drive y registrá tu valoración según el Anexo VIII.</p>
         </div>
         <div class="button-row heading-actions">
           <button type="button" class="button secondary" data-action="demo">Cargar ejemplo</button>
@@ -62,21 +62,22 @@
           <section class="panel" aria-labelledby="applicant-title">
             <div class="section-head">
               <span class="section-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="3"/><path d="M5 20v-2a5 5 0 0 1 5-5h4a5 5 0 0 1 5 5v2"/></svg></span>
-              <div><h2 id="applicant-title">Datos del aspirante</h2><p>Identificación y espacio curricular de la convocatoria.</p></div>
+              <div><h2 id="applicant-title">Datos del aspirante</h2><p>Completá el nombre y el espacio o cargo. El resto es opcional.</p></div>
             </div>
-            <form id="details-form" class="details-grid" autocomplete="off">
+            <form id="details-form" autocomplete="off">
+              <div class="details-grid core-fields">
               <div class="field-block span-two">
                 <div class="field-caption"><label for="detail-name">Apellido y nombre</label><span data-help-key="name" data-help-label="Apellido y nombre"></span></div>
                 <input id="detail-name" name="name" maxlength="120" placeholder="Ej. Pérez, Andrea">
               </div>
-              <div class="field-block">
-                <div class="field-caption"><label for="detail-dni">DNI</label><span data-help-key="dni" data-help-label="DNI"></span></div>
-                <input id="detail-dni" name="dni" inputmode="numeric" maxlength="12" placeholder="Sin puntos">
+              <div class="field-block span-two">
+                <div class="field-caption"><label for="detail-course">Espacio curricular, módulo o cargo</label><span data-help-key="courseName" data-help-label="Espacio curricular, módulo o cargo"></span></div>
+                <input id="detail-course" name="course" maxlength="160" placeholder="Ej. Coordinación de Trayectorias">
               </div>
-              <div class="field-block">
-                <div class="field-caption"><label for="detail-date">Fecha de evaluación</label><span data-help-key="date" data-help-label="Fecha de evaluación"></span></div>
-                <input id="detail-date" name="date" type="date">
               </div>
+              <details id="extra-fields" class="extra-fields">
+                <summary>Otros datos de la ficha <small>Opcionales</small></summary>
+                <div class="details-grid">
               <div class="field-block span-two">
                 <div class="field-caption"><label for="detail-school">Establecimiento</label><span data-help-key="school" data-help-label="Establecimiento"></span></div>
                 <input id="detail-school" name="school" maxlength="130" placeholder="Nombre o número del establecimiento">
@@ -89,22 +90,38 @@
                 <div class="field-caption"><label for="detail-district">Distrito</label><span data-help-key="district" data-help-label="Distrito"></span></div>
                 <input id="detail-district" name="district" maxlength="80" placeholder="Ej. Mercedes">
               </div>
-              <div class="field-block span-three">
-                <div class="field-caption"><label for="detail-course">Espacio curricular o módulo</label><span data-help-key="courseName" data-help-label="Espacio curricular o módulo"></span></div>
-                <input id="detail-course" name="course" maxlength="160" placeholder="Denominación de la convocatoria">
+              <div class="field-block">
+                <div class="field-caption"><label for="detail-dni">DNI</label><span data-help-key="dni" data-help-label="DNI"></span></div>
+                <input id="detail-dni" name="dni" inputmode="numeric" maxlength="12" placeholder="Sin puntos">
               </div>
               <div class="field-block">
+                <div class="field-caption"><label for="detail-date">Fecha de evaluación</label><span data-help-key="date" data-help-label="Fecha de evaluación"></span></div>
+                <input id="detail-date" name="date" type="date">
+              </div>
+              <div class="field-block span-two">
                 <div class="field-caption"><label for="detail-hours">Horas reloj / módulos</label><span data-help-key="hours" data-help-label="Horas reloj / módulos"></span></div>
                 <input id="detail-hours" name="hours" maxlength="30" placeholder="Ej. 72 h">
               </div>
+                </div>
+              </details>
             </form>
+            <div class="field-caption drive-action"><button class="button ghost compact" type="button" data-action="links">Pegar enlaces de Drive</button><span data-help-key="drive" data-help-label="enlaces de Drive"></span></div>
+            <div id="link-list"></div>
           </section>
 
-          <section class="panel" aria-labelledby="documents-title">
-            <div class="section-head">
-              <span class="section-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/><path d="M12 16v-5m-2 2 2-2 2 2"/></svg></span>
-              <div><div class="field-caption"><h2 id="documents-title">Documentación</h2><span data-help-key="documents" data-help-label="Documentación"></span></div><p>Importá archivos y revisá los antecedentes que se detecten.</p></div>
+          <section class="panel" aria-labelledby="rubric-title">
+            <div class="section-head with-action">
+              <span class="section-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="16" rx="2"/><path d="M9 5V3h6v2M8 10h8m-8 4h8m-8 4h5"/></svg></span>
+              <div><h2 id="rubric-title">Grilla de valoración</h2><p id="method-note"></p></div>
             </div>
+            <div class="mode-switch" role="group" aria-label="Forma de carga">
+              <button type="button" data-action="mode" data-mode="quick" aria-pressed="true">Carga rápida</button>
+              <button type="button" data-action="mode" data-mode="detail" aria-pressed="false">Por constancia</button>
+            </div>
+            <div id="quick-scores" class="quick-scores"></div>
+            <div id="detail-tools" hidden>
+              <details id="optional-documents" class="extra-fields">
+                <summary><span class="field-caption">Archivos y texto <span data-help-key="documents" data-help-label="archivos y texto"></span></span><small>Opcionales</small></summary>
             <div id="drop-area" class="drop-area">
               <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 16V3m-4 4 4-4 4 4M4 16v4a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-4"/></svg>
               <strong>Arrastrá los archivos acá</strong>
@@ -113,24 +130,17 @@
               <input type="file" id="file-input" accept=".pdf,.txt,application/pdf,text/plain" multiple hidden>
             </div>
             <div class="document-tools">
-              <div class="field-caption"><button class="button ghost" type="button" data-action="links">Pegar enlaces de Drive</button><span data-help-key="drive" data-help-label="enlaces de Drive"></span></div>
               <div class="field-caption"><button class="button ghost" type="button" data-action="paste">Pegar texto</button><span data-help-key="paste" data-help-label="texto de la constancia"></span></div>
             </div>
             <div id="file-list"></div>
-            <div id="link-list"></div>
             <p id="import-status" class="notice" role="status" hidden></p>
-          </section>
-
-          <section class="panel" aria-labelledby="rubric-title">
-            <div class="section-head with-action">
-              <span class="section-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="16" rx="2"/><path d="M9 5V3h6v2M8 10h8m-8 4h8m-8 4h5"/></svg></span>
-              <div><h2 id="rubric-title">Grilla de valoración</h2><p>Validá las constancias antes de incorporar su puntaje.</p></div>
+              </details>
               <div class="field-caption rubric-actions"><button type="button" class="button secondary compact" data-action="new-evidence">+ Agregar antecedente</button><span data-help-key="evidence" data-help-label="agregar antecedentes"></span></div>
+              <div id="rubric"></div>
             </div>
-            <div id="rubric"></div>
             <div class="field-block notes-label">
               <div class="field-caption"><label for="notes">Observaciones de la comisión</label><span data-help-key="notes" data-help-label="observaciones de la comisión"></span></div>
-              <textarea id="notes" rows="3" maxlength="1500" placeholder="Dejá constancia de los criterios aplicados o de la documentación faltante."></textarea>
+              <textarea id="notes" rows="4" maxlength="1500" placeholder="Ej. Profesorado afín, pág. 4. Dos cursos específicos de 40 módulos. Se descontaron 6 meses superpuestos."></textarea>
             </div>
           </section>
         </div>
@@ -140,7 +150,7 @@
             <div class="score-top">
               <p class="score-caption"><span></span><span id="score-status">En revisión</span></p>
               <div class="field-caption score-heading"><h2>Puntaje de la evaluación</h2><span data-help-key="score" data-help-label="puntaje de la evaluación"></span></div>
-              <div class="score-number"><strong id="score-total">—</strong><span> / 10</span></div>
+              <div class="score-number"><strong id="score-total" aria-live="polite">—</strong><span> / 10</span></div>
               <div class="score-track" aria-hidden="true"><span id="score-progress"></span></div>
             </div>
             <div class="score-body">
@@ -148,21 +158,22 @@
               <p id="gate" class="gate"></p>
               <button type="button" class="button primary full" data-action="complete">Registrar revisión</button>
               <button type="button" class="button secondary full" data-action="print">Imprimir ficha / PDF</button>
+              <button type="button" class="button ghost full" data-action="same-call" hidden>+ Otro aspirante de esta convocatoria</button>
             </div>
           </section>
-          <p class="local-note"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3m-4 4v3"/></svg><span id="storage-note">Los archivos se leen en este navegador. Exportá un respaldo desde Aspirantes para retomar el trabajo local.</span></p>
+          <p class="local-note"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3m-4 4v3"/></svg><span id="storage-note">Sin iniciar sesión, trabajás solo en esta pestaña. Guardá un respaldo antes de cerrarla.</span></p>
         </aside>
       </div>
     </div>
 
     <div id="applicants" hidden>
       <div class="page-heading">
-        <div><p class="eyebrow"><span></span> Comisión evaluadora</p><h1>Aspirantes</h1><p>Consultá las evaluaciones y guardá una copia del trabajo.</p></div>
+        <div><p class="eyebrow"><span></span> Comisión evaluadora</p><h1>Aspirantes</h1><p>Buscá al aspirante antes de crear una ficha para la misma convocatoria.</p></div>
         <button class="button primary" type="button" data-action="new">+ Nueva evaluación</button>
       </div>
       <section class="panel">
         <div class="list-toolbar">
-          <label class="search-label">Buscar <input id="search" type="search" placeholder="Nombre, DNI, módulo o distrito"></label>
+          <label class="search-label">Buscar <input id="search" type="search" placeholder="Nombre, DNI, sede, cargo o distrito"></label>
           <div class="button-row">
             <button class="button secondary" type="button" data-action="restore">Importar respaldo</button>
             <button class="button secondary" type="button" data-action="backup">Guardar respaldo</button>
@@ -172,7 +183,7 @@
           <input id="restore-input" type="file" accept=".json,application/json" hidden>
         </div>
         <div class="table-scroll">
-          <table><thead><tr><th>Aspirante</th><th>Espacio curricular</th><th>Distrito</th><th>Estado</th><th>Puntaje</th><th><span class="sr-only">Acción</span></th></tr></thead><tbody id="applicant-rows"></tbody></table>
+          <table><thead><tr><th>Aspirante</th><th>Espacio o cargo</th><th>Distrito</th><th>Estado</th><th>Puntaje</th><th><span class="sr-only">Acción</span></th></tr></thead><tbody id="applicant-rows"></tbody></table>
         </div>
       </section>
     </div>
@@ -181,40 +192,88 @@
       <div class="page-heading">
         <div>
           <h1 id="guide-title">Guía de uso</h1>
-          <p>De la carga del legajo a la ficha de valoración del Anexo VIII.</p>
+          <p>Revisá los originales en Drive. Registrá el puntaje y explicá cómo lo calculaste.</p>
         </div>
-        <a class="button secondary" href="#evaluacion">Ir a la evaluación</a>
+        <div class="button-row">
+          <button type="button" class="button secondary" data-action="print-guide">Imprimir guía / PDF</button>
+          <a class="button primary" href="#evaluacion">Ir a la evaluación</a>
+        </div>
       </div>
 
       <div class="guide-grid">
-        <section class="panel guide-panel" aria-labelledby="guide-workflow">
-          <h2 id="guide-workflow">Evaluar un legajo</h2>
-          <ol class="guide-steps">
-            <li><strong>Cargá los datos.</strong> Desde <b>Aspirantes</b>, elegí <b>Nueva evaluación</b> y completá los datos del aspirante y del módulo.</li>
-            <li><strong>Agregá la documentación.</strong> Cargá los PDF del legajo. Si tenés enlaces del correo, pegalos en <b>Pegar enlaces de Drive</b>, abrilos con tu cuenta y descargá los archivos.</li>
-            <li><strong>Leé las páginas escaneadas.</strong> Cuando aparezca <b>Leer escaneos</b>, usalo para reconocer el texto y comparalo con el original.</li>
-            <li><strong>Revisá cada antecedente.</strong> Corregí las sugerencias o agregá una constancia. Marcá <b>Validado</b> solo después de verificar el respaldo y el rubro.</li>
-            <li><strong>Registrá la revisión.</strong> Completá los meses netos cuando corresponda, revisá los subtotales y guardá la ficha con <b>Imprimir ficha / PDF</b>.</li>
-          </ol>
-        </section>
-
-        <section class="panel guide-panel" aria-labelledby="guide-save">
-          <h2 id="guide-save">Consultar ayudas, guardar y borrar</h2>
-          <ul class="guide-notes">
-            <li><strong>Ayuda por ítem.</strong> Pasá el puntero por el signo de pregunta, enfocalo con Tab o tocá el icono en el celular.</li>
-            <li><strong>Practicar.</strong> Usá <b>Cargar ejemplo</b> en Evaluación para revisar un legajo ficticio.</li>
-            <li><strong>Trabajar en equipo.</strong> Abrí tu invitación personal, creá una contraseña e ingresá a la comisión. Las fichas se guardan automáticamente. En <b>Aspirantes</b> podés actualizar la lista y abrir los cambios del equipo.</li>
-            <li><strong>Compartir la documentación.</strong> Las fichas conservan las referencias y los enlaces de Drive. Para abrir los PDF originales, cada integrante necesita acceso a esos archivos.</li>
-            <li><strong>Guardar una copia.</strong> En <b>Aspirantes</b> podés exportar un respaldo JSON o un CSV. Si trabajás sin iniciar sesión, usá <b>Importar respaldo</b> para recuperar tus fichas en otra pestaña.</li>
-            <li><strong>Borrar una evaluación.</strong> Abrila y elegí <b>Borrar evaluación</b>. La ventana de confirmación identifica el registro que vas a borrar.</li>
-            <li><strong>Borrar todas.</strong> En <b>Aspirantes</b>, elegí <b>Borrar todo</b> y revisá cuántas evaluaciones se eliminarán antes de confirmar.</li>
-          </ul>
-        </section>
-
-        <section class="panel guide-panel guide-rubric" aria-labelledby="guide-rubric-title">
-          <h2 id="guide-rubric-title">Ejemplos de puntaje por rubro</h2>
-          <div id="guide-items" class="guide-examples"></div>
-        </section>
+          <section class="panel guide-panel" aria-labelledby="guide-workflow">
+            <h2 id="guide-workflow">Cómo evaluar en cinco pasos</h2>
+            <ol class="guide-steps">
+              <li><strong>Ingresá a la comisión</strong> con tu cuenta. En <b>Aspirantes</b>, buscá por nombre, DNI o sede. Abrí la ficha de la convocatoria que te asignaron o elegí <b>Nueva evaluación</b>.</li>
+              <li><strong>Revisá cada archivo en Drive.</strong> Cotejá la inscripción, los títulos, las constancias y el proyecto. Podés guardar un enlace a la carpeta si te resulta útil. Los originales quedan en Drive.</li>
+              <li><strong>Identificá la postulación.</strong> Completá el nombre y el espacio, módulo o cargo. En <b>Otros datos de la ficha</b> podés consignar el DNI, la sede y los demás datos para identificarla e imprimirla.</li>
+              <li><strong>Elegí Carga rápida.</strong> Indicá si acreditó el título y seleccioná los puntos por rubro. En <b>Observaciones de la comisión</b>, explicá qué verificaste, qué computaste y qué quedó pendiente.</li>
+              <li><strong>Controlá el total.</strong> Si terminaste, elegí <b>Registrar revisión</b> y confirmá. Si falta verificar algo, dejá la ficha en revisión. Antes de salir, comprobá que los cambios estén guardados para el equipo.</li>
+            </ol>
+          </section>
+          <section class="panel guide-panel" aria-labelledby="guide-example">
+            <h2 id="guide-example">Ejemplo de carga rápida</h2>
+            <p>Revisaste el legajo de una aspirante a Prácticas de cocina. Elegí estos valores en la grilla.</p>
+            <dl class="example-score">
+              <div><dt>Título acreditado</dt><dd>5,00</dd></div>
+              <div><dt>Un postítulo pertinente</dt><dd>0,50</dd></div>
+              <div><dt>Dos cursos específicos de 40 módulos</dt><dd>0,50</dd></div>
+              <div><dt>36 meses de trabajo profesional afín</dt><dd>1,00</dd></div>
+              <div><dt>Total de antecedentes</dt><dd>7,00 / 10</dd></div>
+            </dl>
+            <h3>Qué escribir en Observaciones</h3>
+            <blockquote>Verifiqué el profesorado afín en la pág. 4 y el postítulo en la pág. 7. Computé dos cursos de 40 módulos y 36 meses de trabajo en cocina. Dejé fuera un curso de 30 módulos.</blockquote>
+            <p>Para practicar antes de ingresar a la comisión, elegí <b>Cargar ejemplo</b> en Evaluación. El caso es ficticio y queda en tu pestaña.</p>
+          </section>
+          <section class="panel guide-panel guide-rubric" aria-labelledby="guide-rubric-title">
+            <h2 id="guide-rubric-title">Cómo asignar los puntos del Anexo VIII</h2>
+            <div id="guide-items" class="guide-examples"></div>
+            <p class="guide-experience"><strong>Para la experiencia docente,</strong> revisá el nivel, la modalidad y la relación con el área de la convocatoria. Diferenciá los servicios en EPS, los de nivel superior y los de FP en cursos de nivel 3. Si evaluás Coordinación, consultá también los requisitos del perfil.</p>
+          </section>
+        </div>
+        <div class="guide-grid guide-more">
+          <section class="panel guide-panel" aria-labelledby="guide-missing">
+            <h2 id="guide-missing">Qué hacer si falta documentación</h2>
+            <p>Distinguí lo que debe estar en el legajo de lo que cargás en la plataforma. Podés registrar la revisión sin adjuntar archivos ni copiar enlaces.</p>
+            <ul class="guide-notes">
+              <li><strong>DNI, planilla, firma, CV o autenticación.</strong> Son obligatorios en la inscripción. Si falta una copia en Drive, dejá constancia y cotejá con la SAD qué recibió en término. No deduzcas una exclusión automática. Consultá por escrito si cabe subsanar la omisión.</li>
+              <li><strong>Título excluyente.</strong> Si solo figura en el CV, elegí <b>Por verificar</b> y mantené el borrador. Usá <b>Sin acreditar</b> únicamente cuando la comisión lo confirme. En ambos casos el total queda sin puntaje.</li>
+              <li><strong>Curso, postítulo o servicio sin respaldo.</strong> Omití ese mérito y valorá los restantes. Si la constancia también acredita un requisito del cargo, verificá el perfil antes de cerrar.</li>
+              <li><strong>Proyecto ausente o sede distinta.</strong> Cotejá la inscripción con la SAD. Sin el proyecto correspondiente no podés aprobar esa etapa ni pasar a la defensa.</li>
+            </ul>
+          </section>
+          <section class="panel guide-panel" aria-labelledby="guide-coord">
+            <h2 id="guide-coord">Si evaluás Coordinación de Trayectorias</h2>
+            <ul class="guide-notes">
+              <li><strong>Verificá el título docente.</strong> Si presenta un título profesional con tramo pedagógico, confirmá que la combinación esté reconocida para esta función.</li>
+              <li><strong>Comprobá la experiencia.</strong> El perfil admite docencia en primaria, secundaria o superior, tutorías, acompañamiento pedagógico o propuestas inclusivas dirigidas a sectores populares. Revisá también el trabajo en equipo y la capacidad de coordinación.</li>
+              <li><strong>Distinguí perfil y puntaje.</strong> No se exige antigüedad mínima de tres años, haber coordinado antes ni un título en el sector productivo. Para sumar puntos, verificá la pertinencia y los períodos acreditados según el Anexo VIII.</li>
+              <li><strong>Leé el Proyecto de Plan de Trabajo.</strong> Revisá cómo se propone acompañar las trayectorias, articular con las instituciones, elaborar y actualizar el plan individual, evaluar avances y favorecer el egreso.</li>
+            </ul>
+          </section>
+          <section class="panel guide-panel" aria-labelledby="guide-phases">
+            <h2 id="guide-phases">Qué puntaje muestra la ficha</h2>
+            <p>Acá registrás únicamente títulos y antecedentes. Para Coordinación y Formación General, el proyecto requiere al menos 5 puntos para pasar a la entrevista. Para integrar el orden de mérito, el promedio de antecedentes, proyecto y entrevista debe alcanzar 7.</p>
+            <p><strong>Si evaluás instructores de FP,</strong> revisá también el certificado de instructor, la secundaria completa, los antecedentes laborales del sector, las constancias de desempeño y calificación docente y el proyecto del recorrido. Verificá la idoneidad por cada trayecto con oblea vigente o la aprobación de los faltantes antes de presentar el proyecto. Esta exigencia corresponde a instructores.</p>
+            <h3>Normativa de consulta</h3>
+            <p>Usá los anexos vigentes de la <a href="https://normas.gba.gob.ar/ar-b/resolucion-conjunta/2026/5022/623878" target="_blank" rel="noopener noreferrer">Resolución 5022/26</a>, que dejó sin efecto la 2106/24.</p>
+            <ul class="guide-notes">
+              <li>Coordinación · <a href="https://normas.gba.gob.ar/anexos/descargar/mBdQgM5V.pdf" target="_blank" rel="noopener noreferrer">Perfil (III)</a> y <a href="https://normas.gba.gob.ar/anexos/descargar/eB7JNp2x.pdf#page=3" target="_blank" rel="noopener noreferrer">cobertura (IV)</a></li>
+              <li><a href="https://normas.gba.gob.ar/anexos/descargar/jVwvdP9B.pdf#page=3" target="_blank" rel="noopener noreferrer">Formación General (V)</a> · <a href="https://normas.gba.gob.ar/anexos/descargar/JVJZ6XYV.pdf#page=3" target="_blank" rel="noopener noreferrer">Instructores de FP (VI)</a></li>
+              <li>Disposición Conjunta 27/26 · <a href="https://drive.google.com/file/d/1OgHgTUiHVtsKw7_pP-cWSadxTTCpodZe/view" target="_blank" rel="noopener noreferrer">Anexo VIII de valoración</a></li>
+            </ul>
+          </section>
+          <section class="panel guide-panel" aria-labelledby="guide-save">
+            <h2 id="guide-save">Cómo trabajar con otras fichas</h2>
+            <ul class="guide-notes">
+              <li><strong>Repetir convocatoria.</strong> Elegí <b>Otro aspirante de esta convocatoria</b> y escribí el nuevo nombre. Reutilizás sede, región, distrito, espacio o cargo y carga horaria. Verificá esos datos antes de continuar.</li>
+              <li><strong>Detallar constancias.</strong> En <b>Por constancia</b>, podés agregar cada antecedente a mano. Si te sirve, desplegá <b>Archivos y texto</b> para leer un PDF o usar <b>Leer escaneos</b>. Cotejá cada sugerencia con el original y confirmá los meses netos de cada ítem.</li>
+              <li><strong>Cambiar de forma de carga.</strong> Se conserva lo ingresado en cada una y se usa solo la seleccionada para calcular el total. Las observaciones son comunes. Revisalas si cambiás el método.</li>
+              <li><strong>Consultar y corregir.</strong> Usá los signos de pregunta con el puntero, Tab o un toque. Para modificar una ficha ya registrada, elegí <b>Reabrir revisión</b>. Podés imprimirla o guardarla como PDF.</li>
+              <li><strong>Guardar.</strong> En la comisión, los cambios se guardan automáticamente. Usá <b>Actualizar lista</b> para ver los del equipo. Si trabajás sin ingresar, exportá un respaldo desde <b>Aspirantes</b> antes de cerrar la pestaña. Cada integrante necesita permiso de acceso a Drive.</li>
+              <li><strong>Borrar.</strong> Revisá el nombre en <b>Borrar evaluación</b> o la cantidad en <b>Aspirantes</b> → <b>Borrar todo</b>. Si ingresaste, el borrado afecta al equipo. <b>Cancelar</b> conserva los datos. Los originales de Drive quedan intactos.</li>
+            </ul>
+          </section>
       </div>
     </section>
 

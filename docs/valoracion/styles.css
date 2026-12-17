@@ -177,8 +177,8 @@ dialog::backdrop { background: #102a437c; }
   @page { size: A4; margin: 15mm; }
   * { color: #000 !important; box-shadow: none !important; }
   body, .shell { background: #fff; padding: 0; }
-  .site-header, #evaluation, #applicants, #help-page, dialog, .toast, footer { display: none !important; }
-  #print-sheet { display: block !important; }
+  .site-header, .commission-bar, #evaluation, #applicants, dialog, .toast, footer { display: none !important; }
+  #help-page[hidden] + #print-sheet { display: block !important; }
   #print-sheet h1 { font-size: 23pt; margin-bottom: 8pt; }
   #print-sheet h2 { font-size: 13pt; margin: 12pt 0 4pt; break-after: avoid; }
   #print-sheet dl { display: grid; grid-template-columns: 1fr 1fr; gap: 5pt; }
@@ -266,4 +266,59 @@ a.button { text-decoration: none; }
   .heading-actions { justify-content: flex-start; }
   .rubric-actions { margin-left: 0; }
   .help-trigger { width: 26px; height: 26px; }
+}
+
+.core-fields { align-items: end; }
+.extra-fields { margin-top: 14px; border-top: 1px solid var(--line); }
+.extra-fields > summary { padding: 13px 2px; font-size: .89rem; color: var(--teal-dark); }
+.extra-fields > summary small, .quick-row small { color: var(--muted); font-weight: 400; font-size: .82rem; }
+.drive-action { margin: 0 -8px -4px; width: fit-content; }
+#detail-tools .extra-fields { margin: 0 0 12px; border-bottom: 1px solid var(--line); border-top: 0; }
+#detail-tools .extra-fields[open] { padding-bottom: 14px; }
+#detail-tools .rubric-actions { margin-bottom: 12px; }
+.mode-switch { display: flex; gap: 4px; border: 1px solid var(--line); background: #f1f6fa; padding: 4px; border-radius: 11px; margin-bottom: 9px; }
+.mode-switch button { flex: 1; padding: 10px 6px; border: 0; border-radius: 7px; background: transparent; font-size: .9rem; font-weight: 650; color: var(--muted); }
+.mode-switch button:hover { color: var(--teal-dark); background: #e1eeed; }
+.mode-switch button[aria-pressed=true] { background: var(--teal); color: white; }
+.quick-row { display: grid; gap: 10px 20px; align-items: center; grid-template-columns: minmax(0,1fr) 185px; padding: 13px 0; border-bottom: 1px solid var(--line); }
+.quick-row small { display: block; margin-top: 4px; line-height: 1.4; }
+.quick-row select { font-variant-numeric: tabular-nums; font-weight: 600; color: var(--navy); }
+.guide-panel > p, .guide-panel blockquote, .example-score { line-height: 1.5; color: #344b60; margin: 0 0 13px; }
+.guide-panel > h3 { font-size: 1rem; margin: 18px 0 8px; }
+.guide-panel > p:last-child { margin-bottom: 0; }
+.guide-panel blockquote { border-left: 3px solid var(--teal); padding: 12px 15px; background: #eef7f5; font-size: .94rem; }
+.guide-panel a { color: var(--teal-dark); text-underline-offset: 3px; }
+.example-score > div { display: flex; justify-content: space-between; gap: 10px; border-bottom: 1px solid var(--line); padding: 7px 0; font-size: .94rem; }
+.example-score dd { margin: 0; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.example-score > div:last-child { font-weight: 700; color: var(--teal-dark); }
+.print-notes { white-space: pre-wrap; overflow-wrap: anywhere; }
+@media (max-width: 560px) {
+  .core-fields { grid-template-columns: 1fr 1fr; }
+  .quick-row { grid-template-columns: minmax(0,1fr); gap: 7px; }
+  .mode-switch button { font-size: .83rem; }
+  .extra-fields > summary { font-size: .84rem; }
+}
+
+.guide-more { margin-top: 16px; }
+.guide-panel .guide-experience { margin-top: 14px; font-size: .92rem; }
+.page-heading .button-row a { text-decoration: none; }
+#help-page .page-heading .button-row { flex-shrink: 0; }
+#evaluation .page-heading { padding: 26px 0 21px; }
+#evaluation h1 { font-size: clamp(1.95rem, 3vw, 2.7rem); line-height: 1.08; }
+#evaluation .desktop-break { display: none; }
+@media print {
+  #help-page .page-heading { padding: 0 0 10pt; display: block; }
+  #help-page h1 { font-size: 21pt; margin: 0 0 5pt; }
+  #help-page .button-row { display: none; }
+  #help-page .guide-grid, #help-page .guide-examples { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 8pt; align-items: start; }
+  #help-page .guide-more { break-before: page; margin: 0; }
+  #help-page .guide-panel, #help-page .guide-example { padding: 8pt; break-inside: avoid; border-radius: 5pt; }
+  #help-page .guide-panel h2 { font-size: 12pt; line-height: 1.15; margin: 0 0 7pt; }
+  #help-page h3 { font-size: 10pt; margin: 4pt 0; }
+  #help-page p, #help-page li, #help-page blockquote, #help-page .example-score > div { font-size: 9.2pt; line-height: 1.31; }
+  #help-page .guide-steps, #help-page .guide-notes { gap: 5pt; padding-left: 13pt; }
+  #help-page blockquote { margin: 5pt 0; padding: 5pt; }
+  #help-page .example-score > div { padding: 4pt 0; }
+  #help-page p { margin-bottom: 5pt; }
+  #help-page a { text-decoration: underline; }
 }

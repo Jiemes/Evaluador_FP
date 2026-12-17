@@ -33,9 +33,25 @@ export const count = value => {
   return Number.isSafeInteger(number) && number >= 0 && number <= 12000 ? number : 0;
 };
 
-export function blankRecord() {
+// La carga rápida registra subtotales ya comprobados por quien revisó el legajo.
+export const quickValues = {
+  title: ["pending", "valid", "missing"],
+  training: [0, 0.5, 1],
+  course: [0, 0.25, 0.5, 0.75, 1],
+  experience: [0, 1, 2, 3]
+};
+
+function cleanQuick(input) {
+  return Object.fromEntries(rubric.map(({ id }) => {
+    const options = quickValues[id];
+    return [id, options.includes(input?.[id]) ? input[id] : options[0]];
+  }));
+}
+
+export function blankRecord(mode = "detail") {
   return {
     id: id(), ...Object.fromEntries(fields.map(field => [field, ""])),
+    mode, quick: cleanQuick(),
     docs: [], files: [], links: [], notes: "", teacherMonths: "", jobMonths: "",
     reviewed: false, sample: false, teacherSeal: null, jobSeal: null
   };
@@ -86,6 +102,15 @@ function reviewCertificates(docs) {
 }
 
 export function score(record) {
+  if (record.mode === "quick") {
+    const { title, training, course, experience } = cleanQuick(record.quick);
+    const points = title === "valid" ? 5 : 0;
+    return {
+      title: points, training, course, experience, pending: title === "pending" ? 1 : 0,
+      incompleteExperience: false, ambiguousCertificates: false,
+      total: points ? points + training + course + experience : null
+    };
+  }
   const active = record.docs.filter(isValid);
   const byGroup = cross => active.filter(doc => types[doc.type].group === cross);
   const training = reviewCertificates(byGroup("training"));
@@ -199,6 +224,11 @@ export function cleanRecord(input) {
   const result = blankRecord();
   for (const field of fields) result[field] = text(input[field], 180);
   result.id = typeof input.id === "string" && /^[a-zA-Z0-9-]{8,80}$/.test(input.id) ? input.id : result.id;
+  // Las fichas anteriores a la carga rápida conservan el cómputo por constancia.
+  result.mode = input.mode === "quick" ? "quick" : "detail";
+  result.quick = cleanQuick(input.quick);
+  const validQuick = rubric.every(({ id }) => result.quick[id] === input.quick?.[id]);
+  if (result.mode === "quick" && !validQuick) result.quick.title = "pending";
   result.notes = text(input.notes, 1500);
   result.teacherMonths = input.teacherMonths === "" || input.teacherMonths == null ? "" : String(count(input.teacherMonths));
   result.jobMonths = input.jobMonths === "" || input.jobMonths == null ? "" : String(count(input.jobMonths));
