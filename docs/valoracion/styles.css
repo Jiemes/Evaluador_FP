@@ -311,7 +311,7 @@ a.button { text-decoration: none; }
   #help-page h1 { font-size: 21pt; margin: 0 0 5pt; }
   #help-page .button-row { display: none; }
   #help-page .guide-grid, #help-page .guide-examples { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 8pt; align-items: start; }
-  #help-page .guide-more { break-before: page; margin: 0; }
+  #help-page .guide-more { margin-top: 9pt; }
   #help-page .guide-panel, #help-page .guide-example { padding: 8pt; break-inside: avoid; border-radius: 5pt; }
   #help-page .guide-panel h2 { font-size: 12pt; line-height: 1.15; margin: 0 0 7pt; }
   #help-page h3 { font-size: 10pt; margin: 4pt 0; }
@@ -334,6 +334,11 @@ a.button { text-decoration: none; }
 .scale-table :is(th,td):last-child { text-align: right; font-variant-numeric: tabular-nums; font-weight: 700; width: 92px; }
 .scale-table tr:nth-child(even) { background: #f5f9fb; }
 .guide-scoring .guide-examples { grid-template-columns: repeat(3, minmax(0,1fr)); }
+@media print {
+  #help-page .guide-scoring { display: block; }
+  #help-page .guide-scoring > section + section { margin-top: 9pt; }
+  #help-page .guide-scoring .guide-panel > p { margin-bottom: 5pt; line-height: 1.28; font-size: 9.5pt; }
+}
 #help-page .page-heading .button-row { flex-shrink: 1; }
 @media (max-width: 900px) {
   .guide-scoring .guide-examples { grid-template-columns: minmax(0,1fr); }

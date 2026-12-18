@@ -7,26 +7,43 @@ export const rubric = [
   { id: "experience", name: "Experiencia laboral", max: 3, text: "Experiencia docente en el nivel y modalidad requeridos, o en nivel superior y CFP en cursos de nivel 3 en la misma área, y experiencia profesional en el área. Se asigna 1 punto cada 36 meses completos por ítem." }
 ];
 
-// Criterio de la comisión para materias y Coordinación. Las dos categorías de
-// cuatro puntos se guardan por separado. La experiencia se declara manualmente.
+// Cada convocatoria define los únicos valores que se pueden seleccionar, importar y computar.
 export const coverageNames = {
-  subject: "Materia", coord: "Coordinación de Trayectorias", instructor: "Instructor de FP",
+  subject: "Materia · primera instancia", subject2: "Materia · segunda instancia",
+  coord: "Coordinación de Trayectorias", instructor: "Instructor de FP",
   legacy: "Ficha anterior · elegí una convocatoria"
 };
-export const usesScale = record => ["subject", "coord"].includes(record.coverage);
-export const titleScale = {
+const subjectScale = {
   profExp: { points: 5, label: "Profesor universitario o de nivel superior con experiencia" },
   prof: { points: 4, label: "Profesor universitario o de nivel superior sin experiencia" },
   habExp: { points: 4, label: "Título habilitante con experiencia" },
   hab: { points: 3, label: "Título habilitante sin experiencia" },
-  student75: { points: 2, label: "Estudiante regular con el 75 % o más de las materias aprobadas" },
-  student50: { points: 1, label: "Estudiante regular con el 50 % o más y menos del 75 % de las materias aprobadas" }
 };
-export const scaleKeys = ["pending", ...Object.keys(titleScale), "missing"];
-export const titleCriteria = record => usesScale(record) ? scaleKeys : ["pending", "valid", "missing"];
+export const titleScale = {
+  ...subjectScale,
+  student75: { points: 2, label: "Estudiante regular con el 75 % o más de las materias aprobadas" },
+  student50: { points: 1, label: "Estudiante regular con más del 50 % y menos del 75 % de las materias aprobadas" }
+};
+export const coordScale = {
+  socialBoth: { points: 5, label: "Trabajador social con capacitación docente y experiencia" },
+  socialExp: { points: 4, label: "Trabajador social sin capacitación docente y con experiencia" },
+  socialTraining: { points: 4, label: "Trabajador social con capacitación docente y sin experiencia acreditada" },
+  teacherExp: { points: 3, label: "Docente con título habilitante y experiencia" },
+  counselorExp: { points: 3, label: "Orientador social sin capacitación docente y con experiencia" },
+  teacher: { points: 2, label: "Docente con título habilitante sin experiencia acreditada" },
+  counselor: { points: 2, label: "Orientador social sin capacitación docente ni experiencia acreditada" }
+};
+const scales = { subject: subjectScale, subject2: titleScale, coord: coordScale };
+export const usesScale = record => Object.hasOwn(scales, record.coverage);
+export const titleCriteria = record => usesScale(record)
+  ? ["pending", ...Object.keys(scales[record.coverage]), "missing"]
+  : ["pending", "valid", "missing"];
 export const selectedTitle = record => record.mode === "quick" ? record.quick.title : record.detailTitle;
 export function titlePoints(record, key) {
-  if (usesScale(record)) return Object.hasOwn(titleScale, key) ? titleScale[key].points : 0;
+  if (usesScale(record)) {
+    const scale = scales[record.coverage];
+    return Object.hasOwn(scale, key) ? scale[key].points : 0;
+  }
   return key === "valid" ? 5 : 0;
 }
 
@@ -59,7 +76,7 @@ export const count = value => {
 
 // La carga rápida registra subtotales ya comprobados por quien revisó el legajo.
 export const quickValues = {
-  title: ["pending", "valid", ...Object.keys(titleScale), "missing"],
+  title: ["pending", "valid", ...Object.keys(titleScale), ...Object.keys(coordScale), "missing"],
   training: [0, 0.5, 1],
   course: [0, 0.25, 0.5, 0.75, 1],
   experience: [0, 1, 2, 3]
@@ -257,7 +274,7 @@ export function cleanRecord(input) {
   result.mode = input.mode === "quick" ? "quick" : "detail";
   // Abrir o sincronizar una ficha anterior nunca reinterpreta sus cinco puntos.
   result.coverage = Object.hasOwn(coverageNames, input.coverage) ? input.coverage : "legacy";
-  result.detailTitle = usesScale(result) && scaleKeys.includes(input.detailTitle) ? input.detailTitle : "pending";
+  result.detailTitle = usesScale(result) && titleCriteria(result).includes(input.detailTitle) ? input.detailTitle : "pending";
   result.quick = cleanQuick(input.quick);
   if (!titleCriteria(result).includes(result.quick.title)) result.quick.title = "pending";
   const validQuick = rubric.every(({ id }) => result.quick[id] === input.quick?.[id]);

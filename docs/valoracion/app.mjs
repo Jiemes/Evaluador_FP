@@ -1,6 +1,6 @@
-import { coverageNames, selectedTitle, titleCriteria, titleScale, usesScale, annex, blankRecord, cleanRecord, count, courseKey, driveLinks, experienceReview, fields, fingerprint, fmt, id, isValid, normalize, quickValues, rubric, score, statusLabels, suggest, types } from "./rules.mjs?v=20261218a";
-import { createHelp, help } from "./help.mjs?v=20261218a";
-import { connectWorkspace, SharedConflict } from "./shared-workspace.mjs?v=20261218a";
+import { coverageNames, selectedTitle, titleCriteria, titleScale, coordScale, usesScale, annex, blankRecord, cleanRecord, count, courseKey, driveLinks, experienceReview, fields, fingerprint, fmt, id, isValid, normalize, quickValues, rubric, score, statusLabels, suggest, types } from "./rules.mjs?v=20261218b";
+import { createHelp, help } from "./help.mjs?v=20261218b";
+import { connectWorkspace, SharedConflict } from "./shared-workspace.mjs?v=20261218b";
 
 const $ = selector => document.querySelector(selector);
 const token = "valoracion-fp-anexo-viii-v1";
@@ -57,11 +57,13 @@ function installHelp() {
   for (const mount of document.querySelectorAll("[data-help-key]")) {
     mount.replaceWith(createHelp(mount.dataset.helpKey, mount.dataset.helpLabel));
   }
-  $("#guide-scale").replaceChildren(...Object.values(titleScale).map(({ label, points }) => {
-    const row = el("tr");
-    row.append(el("td", label), el("td", fmt(points)));
-    return row;
-  }));
+  for (const [id, scale] of [["#guide-scale", titleScale], ["#guide-coord-scale", coordScale]]) {
+    $(id).replaceChildren(...Object.values(scale).map(({ label, points }) => {
+      const row = el("tr");
+      row.append(el("td", label), el("td", fmt(points)));
+      return row;
+    }));
+  }
   $("#guide-items").replaceChildren(...rubric.filter(group => group.id !== "title").map(group => {
     const card = el("section", null, { class: "guide-example" });
     const [description, example] = help[group.id];
@@ -600,7 +602,7 @@ function renderSummary() {
     else if (result.needsCriterion && record.detailTitle === "missing") gate.textContent = "Hay una constancia académica validada. Revisá la categoría o la constancia.";
     else if (selectedTitle(record) === "missing") gate.textContent = "Sin acreditación. La ficha queda sin puntaje total.";
     else if (selectedTitle(record) === "pending") gate.textContent = "Elegí la categoría de Títulos. Si falta verificarla, dejá la ficha en revisión.";
-    else gate.textContent = "Validá la constancia del título o de estudiante regular para calcular el total.";
+    else gate.textContent = "Validá la constancia que respalda la categoría elegida para calcular el total.";
   }
   else if (record.reviewed && !result.title) gate.textContent = "La comisión registró que el título excluyente quedó sin acreditar.";
   else if (record.mode === "quick" && record.quick.title === "pending") gate.textContent = "Verificá el título antes de registrar la revisión. Mientras tanto, la ficha queda en borrador.";
@@ -613,16 +615,23 @@ function renderSummary() {
 }
 
 const titleLabels = { pending: "Por verificar", valid: "Acreditado · 5,00", missing: "Sin acreditar" };
+const titleHelp = record => !usesScale(record) ? "otherTitle" : record.coverage === "coord" ? "coordTitle" : record.coverage === "subject2" ? "secondTitle" : "title";
+const titleHint = record => ({
+  coord: "Verificá el perfil y el respaldo de la experiencia. El CV solo no la acredita. Calculá los trienios por separado.",
+  subject: "Elegí una categoría. Para valorar estudiantes regulares, la convocatoria debe ser de segunda instancia.",
+  subject2: "Para estudiantes, verificá la regularidad y el avance. Más del 50 % y menos del 75 % suma 1 punto. Desde el 75 %, 2."
+})[record.coverage];
+const titleCategory = (record, key) => (record.coverage === "coord" ? coordScale : titleScale)[key];
 function titleDescription(record) {
   const key = selectedTitle(record);
-  const category = titleScale[key];
+  const category = titleCategory(record, key);
   return category ? category.label + " · " + fmt(category.points) : titleLabels[key];
 }
 
 function titleSelect(record, controlId, hintId) {
   const select = el("select", null, { id: controlId, "aria-describedby": hintId });
   for (const value of titleCriteria(record)) {
-    const category = titleScale[value];
+    const category = titleCategory(record, value);
     const name = category ? fmt(category.points) + " · " + category.label : titleLabels[value];
     const option = el("option", name, { value });
     option.selected = value === selectedTitle(record);
@@ -681,8 +690,8 @@ function renderMode(record) {
     const label = el("label", name, { for: "quick-" + key });
     const copy = el("div");
     const scaled = key === "title" && usesScale(record);
-    const helpKey = key === "title" && !scaled ? "otherTitle" : key;
-    copy.append(captionWithHelp(label, helpKey, name), el("small", scaled ? "Elegí una sola categoría. Indicá la experiencia según tu revisión, sin mínimo automático." : quickHints[key], { id: "hint-" + key }));
+    const helpKey = key === "title" ? titleHelp(record) : key;
+    copy.append(captionWithHelp(label, helpKey, name), el("small", scaled ? titleHint(record) : quickHints[key], { id: "hint-" + key }));
     if (key === "title") {
       const input = titleSelect(record, "quick-title", "hint-title");
       input.dataset.quick = "title";
@@ -763,11 +772,11 @@ function renderRubric() {
     section.open = openRows.has(group.id) || (initial && group.id === "title") || docs.some(doc => doc.state === "pending");
     const heading = el("summary");
     const caption = el("span", null, { class: "field-caption rubric-label" });
-    caption.append(el("span", group.name), createHelp(group.id === "title" && !scaled ? "otherTitle" : group.id, group.name));
+    caption.append(el("span", group.name), createHelp(group.id === "title" ? titleHelp(record) : group.id, group.name));
     heading.append(caption, el("span", fmt(result[group.id]) + " / " + group.max, { class: "rubric-points" }));
     const body = el("div", null, { class: "rubric-body" });
     if (scaled) {
-      body.append(el("p", "Elegí un solo criterio para el rubro y validá la constancia que lo respalda. Los títulos no se acumulan.", { id: "detail-title-hint" }),
+      body.append(el("p", titleHint(record) + " Validá el respaldo de una sola categoría.", { id: "detail-title-hint" }),
         el("label", "Categoría de Títulos", { for: "detail-title" }), titleSelect(record, "detail-title", "detail-title-hint"));
     } else body.append(el("p", group.text));
     if (group.id === "experience") {
@@ -910,7 +919,7 @@ function evidenceDialog(existing, selected) {
     type.group !== "title" || (key === "academic") === usesScale(record));
   const initialType = types[doc.type]?.group !== "title" ? doc.type
     : usesScale(record) ? "academic" : doc.type === "academic" ? "unknown" : doc.type;
-  const kind = selectField("type", "Rubro del antecedente", Object.fromEntries(choices.map(([key, type]) => [key, type.name])), initialType, "proofType");
+  const kind = selectField("type", "Rubro del antecedente", Object.fromEntries(choices.map(([key, type]) => [key, key === "academic" && record.coverage !== "subject2" ? "Título de la convocatoria" : type.name])), initialType, "proofType");
   const detail = el("div", null, { class: "field-caption proof-details" });
   const fieldsToToggle = {
     modules: labeled("modules", "Cantidad certificada de módulos", { type: "number", min: 0, max: 12000, step: 1 }, doc.modules, "input", "proofModules"),
@@ -922,7 +931,8 @@ function evidenceDialog(existing, selected) {
     fieldsToToggle.modules.hidden = type !== "course";
     fieldsToToggle.teaching.hidden = !types[type].teaching;
     fieldsToToggle.national.hidden = !types[type].national;
-    detail.replaceChildren(el("p", help[type][0]), createHelp(type, types[type].name));
+    const key = type === "academic" && record.coverage === "coord" ? "coordAcademic" : type;
+    detail.replaceChildren(el("p", help[key][0]), createHelp(key, type === "academic" ? "acreditación de Títulos" : types[type].name));
   }
   kind.addEventListener("change", updateFields);
   updateFields();
@@ -933,7 +943,7 @@ function evidenceDialog(existing, selected) {
     labeled("source", "Archivo, enlace o referencia", { maxlength: 200 }, doc.source, "input", "proofSource"),
     labeled("page", "Página (si corresponde)", { type: "number", min: 1, max: 12000, step: 1 }, doc.page || "", "input", "proofPage"),
     ...Object.values(fieldsToToggle),
-    labeled("verified", "Verifiqué la certificación, la institución emisora y la pertinencia para el módulo.", { type: "checkbox" }, doc.verified, "input", "proofCheck"),
+    labeled("verified", "Verifiqué la certificación, la institución emisora y la pertinencia para el espacio o cargo.", { type: "checkbox" }, doc.verified, "input", "proofCheck"),
     selectField("state", "Estado de revisión", statusLabels, doc.state, "proofStatus"),
     labeled("note", "Observaciones", { rows: 2, maxlength: 400 }, doc.note, "textarea", "proofNote")
   ], data => {
@@ -1565,6 +1575,8 @@ $("#modal-form").addEventListener("submit", async event => {
 });
 $("#modal").addEventListener("cancel", event => { if (modalBusy) event.preventDefault(); });
 $("#modal").addEventListener("close", () => {
+  // Un cierre previo puede llegar cuando ya se abrió otra confirmación.
+  if ($("#modal").open) return;
   modalSave = null;
   $("#modal-body").replaceChildren();
 });

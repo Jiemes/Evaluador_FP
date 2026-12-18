@@ -1,4 +1,4 @@
-import { cleanRecord } from "./rules.mjs?v=20261218a";
+import { cleanRecord } from "./rules.mjs?v=20261218b";
 
 const projectUrl = "https://synobkpwgncweddfkuci.supabase.co";
 const publishableKey = "sb_publishable_ymSx7WTTXMnNKBnTD5KOkw_1fwF_QMp";
