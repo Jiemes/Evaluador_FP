@@ -1,6 +1,6 @@
-import { annex, blankRecord, cleanRecord, count, courseKey, driveLinks, experienceReview, fields, fingerprint, fmt, id, isValid, normalize, quickValues, rubric, score, statusLabels, suggest, types } from "./rules.mjs?v=20261217b";
-import { createHelp, help } from "./help.mjs?v=20261217b";
-import { connectWorkspace, SharedConflict } from "./shared-workspace.mjs?v=20261217b";
+import { coverageNames, selectedTitle, titleCriteria, titleScale, usesScale, annex, blankRecord, cleanRecord, count, courseKey, driveLinks, experienceReview, fields, fingerprint, fmt, id, isValid, normalize, quickValues, rubric, score, statusLabels, suggest, types } from "./rules.mjs?v=20261218a";
+import { createHelp, help } from "./help.mjs?v=20261218a";
+import { connectWorkspace, SharedConflict } from "./shared-workspace.mjs?v=20261218a";
 
 const $ = selector => document.querySelector(selector);
 const token = "valoracion-fp-anexo-viii-v1";
@@ -57,7 +57,12 @@ function installHelp() {
   for (const mount of document.querySelectorAll("[data-help-key]")) {
     mount.replaceWith(createHelp(mount.dataset.helpKey, mount.dataset.helpLabel));
   }
-  $("#guide-items").replaceChildren(...rubric.map(group => {
+  $("#guide-scale").replaceChildren(...Object.values(titleScale).map(({ label, points }) => {
+    const row = el("tr");
+    row.append(el("td", label), el("td", fmt(points)));
+    return row;
+  }));
+  $("#guide-items").replaceChildren(...rubric.filter(group => group.id !== "title").map(group => {
     const card = el("section", null, { class: "guide-example" });
     const [description, example] = help[group.id];
     const note = el("p", null, { class: "guide-example-note" });
@@ -78,7 +83,7 @@ function anchor(text, href) {
 const current = () => records.find(record => record.id === currentId);
 const hasQuick = record => record.quick.title !== "pending" || record.quick.training || record.quick.course || record.quick.experience;
 const hasDetail = record => record.docs.length || record.files.length || record.teacherMonths.trim() || record.jobMonths.trim();
-const hasContent = record => record.sample || fields.some(field => record[field].trim())
+const hasContent = record => record.sample || record.detailTitle !== "pending" || fields.some(field => record[field].trim())
   || record.notes.trim() || hasQuick(record) || hasDetail(record) || record.links.length;
 const savedRecords = () => records.filter(hasContent);
 
@@ -473,6 +478,7 @@ function sameCall() {
     const next = blankRecord("quick");
     for (const field of context) next[field] = previous[field];
     next.name = name;
+    next.coverage = previous.coverage === "legacy" ? "subject" : previous.coverage;
     records.push(next);
     currentId = next.id;
     $("#import-status").hidden = true;
@@ -487,6 +493,7 @@ function newRecord() {
   const blank = records.find(record => !hasContent(record));
   const record = blank || blankRecord("quick");
   record.mode = "quick";
+  record.coverage = "subject";
   if (!blank) records.push(record);
   currentId = record.id;
   $("#import-status").hidden = true;
@@ -556,6 +563,8 @@ function render() {
   const form = $("#details-form");
   for (const field of fields) form.elements[field].value = record[field];
   $("#notes").value = record.notes;
+  $("#coverage").value = record.coverage;
+  $("#legacy-notice").hidden = record.coverage !== "legacy";
   if (form.dataset.record !== record.id) {
     form.dataset.record = record.id;
     $("#extra-fields").open = fields.some(key => !["course", "name"].includes(key) && record[key].trim());
@@ -585,7 +594,15 @@ function renderSummary() {
   }));
   const gate = $("#gate");
   gate.classList.toggle("ok", Boolean(result.title));
-  if (record.reviewed && !result.title) gate.textContent = "La comisión registró que el título excluyente quedó sin acreditar.";
+  if (record.coverage === "legacy") gate.textContent = "Puntaje anterior conservado. Para aplicar el acuerdo, elegí el tipo de convocatoria y revisá Títulos.";
+  else if (usesScale(record)) {
+    if (result.title) gate.textContent = titleDescription(record) + (result.pending || result.incompleteExperience || result.ambiguousCertificates ? ". Revisá los demás antecedentes." : "");
+    else if (result.needsCriterion && record.detailTitle === "missing") gate.textContent = "Hay una constancia académica validada. Revisá la categoría o la constancia.";
+    else if (selectedTitle(record) === "missing") gate.textContent = "Sin acreditación. La ficha queda sin puntaje total.";
+    else if (selectedTitle(record) === "pending") gate.textContent = "Elegí la categoría de Títulos. Si falta verificarla, dejá la ficha en revisión.";
+    else gate.textContent = "Validá la constancia del título o de estudiante regular para calcular el total.";
+  }
+  else if (record.reviewed && !result.title) gate.textContent = "La comisión registró que el título excluyente quedó sin acreditar.";
   else if (record.mode === "quick" && record.quick.title === "pending") gate.textContent = "Verificá el título antes de registrar la revisión. Mientras tanto, la ficha queda en borrador.";
   else if (record.mode === "quick" && !result.title) gate.textContent = "Sin título acreditado, la ficha queda sin puntaje total. Confirmalo solo si lo resolvió la comisión.";
   else if (!result.title) gate.textContent = "El puntaje total requiere un título habilitante validado.";
@@ -596,6 +613,49 @@ function renderSummary() {
 }
 
 const titleLabels = { pending: "Por verificar", valid: "Acreditado · 5,00", missing: "Sin acreditar" };
+function titleDescription(record) {
+  const key = selectedTitle(record);
+  const category = titleScale[key];
+  return category ? category.label + " · " + fmt(category.points) : titleLabels[key];
+}
+
+function titleSelect(record, controlId, hintId) {
+  const select = el("select", null, { id: controlId, "aria-describedby": hintId });
+  for (const value of titleCriteria(record)) {
+    const category = titleScale[value];
+    const name = category ? fmt(category.points) + " · " + category.label : titleLabels[value];
+    const option = el("option", name, { value });
+    option.selected = value === selectedTitle(record);
+    select.append(option);
+  }
+  if (record.coverage === "legacy") select.disabled = true;
+  return select;
+}
+
+function changeCoverage() {
+  const record = current();
+  const next = $("#coverage").value;
+  if (next === record.coverage) return;
+  $("#coverage").value = record.coverage;
+  if (importBusy || restoreBusy) return toast("Esperá a que termine la importación.");
+  const apply = () => {
+    record.coverage = next;
+    record.quick.title = record.detailTitle = "pending";
+    for (const doc of record.docs) {
+      if (types[doc.type]?.group !== "title" || doc.state === "excluded") continue;
+      doc.state = "pending";
+      doc.verified = false;
+    }
+    invalidate(record);
+    render();
+  };
+  if (!record.reviewed && record.quick.title === "pending" && record.detailTitle === "pending"
+      && !record.docs.some(doc => types[doc.type]?.group === "title" && isValid(doc))) return apply();
+  modal("¿Aplicar el criterio de " + coverageNames[next] + "?", "Aplicar y revisar", [
+    el("p", "La ficha volverá a revisión. Tendrás que volver a elegir la categoría de Títulos y validar sus constancias. Conservás los documentos, los otros rubros y las observaciones.")
+  ], apply);
+}
+
 const quickHints = {
   title: "Verificá el título exigido para el espacio o cargo.",
   training: "0,50 por certificación pertinente. Máximo 1.",
@@ -620,10 +680,20 @@ function renderMode(record) {
     const row = el("div", null, { class: "quick-row" });
     const label = el("label", name, { for: "quick-" + key });
     const copy = el("div");
-    copy.append(captionWithHelp(label, key, name), el("small", quickHints[key], { id: "hint-" + key }));
+    const scaled = key === "title" && usesScale(record);
+    const helpKey = key === "title" && !scaled ? "otherTitle" : key;
+    copy.append(captionWithHelp(label, helpKey, name), el("small", scaled ? "Elegí una sola categoría. Indicá la experiencia según tu revisión, sin mínimo automático." : quickHints[key], { id: "hint-" + key }));
+    if (key === "title") {
+      const input = titleSelect(record, "quick-title", "hint-title");
+      input.dataset.quick = "title";
+      row.classList.add("quick-title-row");
+      row.append(copy, input);
+      container.append(row);
+      continue;
+    }
     const select = el("select", null, { id: "quick-" + key, "data-quick": key, "aria-describedby": "hint-" + key });
     for (const value of quickValues[key]) {
-      const option = el("option", key === "title" ? titleLabels[value] : fmt(value), { value });
+      const option = el("option", fmt(value), { value });
       option.selected = value === record.quick[key];
       select.append(option);
     }
@@ -688,14 +758,18 @@ function renderRubric() {
   }
   for (const group of rubric) {
     const docs = record.docs.filter(doc => types[doc.type]?.group === group.id);
+    const scaled = group.id === "title" && usesScale(record);
     const section = el("details", null, { class: "rubric-row", "data-group": group.id });
     section.open = openRows.has(group.id) || (initial && group.id === "title") || docs.some(doc => doc.state === "pending");
     const heading = el("summary");
     const caption = el("span", null, { class: "field-caption rubric-label" });
-    caption.append(el("span", group.name), createHelp(group.id, group.name));
+    caption.append(el("span", group.name), createHelp(group.id === "title" && !scaled ? "otherTitle" : group.id, group.name));
     heading.append(caption, el("span", fmt(result[group.id]) + " / " + group.max, { class: "rubric-points" }));
     const body = el("div", null, { class: "rubric-body" });
-    body.append(el("p", group.text));
+    if (scaled) {
+      body.append(el("p", "Elegí un solo criterio para el rubro y validá la constancia que lo respalda. Los títulos no se acumulan.", { id: "detail-title-hint" }),
+        el("label", "Categoría de Títulos", { for: "detail-title" }), titleSelect(record, "detail-title", "detail-title-hint"));
+    } else body.append(el("p", group.text));
     if (group.id === "experience") {
       body.append(el("p", "Cargá los meses netos acreditados en cada ítem, descontando los períodos superpuestos dentro del mismo ítem."));
       const wrapper = el("div", null, { class: "experience-inputs" });
@@ -711,7 +785,7 @@ function renderRubric() {
     }
     if (docs.length) body.append(documentRows(docs));
     else body.append(el("p", "Todavía no hay constancias en este rubro."));
-    const defaultType = { title: "degree", training: "postgraduate", course: "course", experience: "teacher" };
+    const defaultType = { title: scaled ? "academic" : "degree", training: "postgraduate", course: "course", experience: "teacher" };
     body.append(button("+ Agregar constancia", "new-evidence", "button ghost compact", { "data-type": defaultType[group.id] }));
     section.append(heading, body);
     container.append(section);
@@ -832,7 +906,11 @@ function evidenceDialog(existing, selected) {
     id: id(), type: selected || "unknown", fileId: "", source: "", page: null, label: "", note: "", state: "pending",
     modules: "", verified: false, teaching: false, national: false
   };
-  const kind = selectField("type", "Rubro del antecedente", Object.fromEntries(Object.entries(types).map(([key, type]) => [key, type.name])), doc.type, "proofType");
+  const choices = Object.entries(types).filter(([key, type]) =>
+    type.group !== "title" || (key === "academic") === usesScale(record));
+  const initialType = types[doc.type]?.group !== "title" ? doc.type
+    : usesScale(record) ? "academic" : doc.type === "academic" ? "unknown" : doc.type;
+  const kind = selectField("type", "Rubro del antecedente", Object.fromEntries(choices.map(([key, type]) => [key, type.name])), initialType, "proofType");
   const detail = el("div", null, { class: "field-caption proof-details" });
   const fieldsToToggle = {
     modules: labeled("modules", "Cantidad certificada de módulos", { type: "number", min: 0, max: 12000, step: 1 }, doc.modules, "input", "proofModules"),
@@ -896,14 +974,25 @@ function complete() {
     $("#details-form").elements[record.name.trim() ? "course" : "name"].focus();
     return;
   }
+  if (record.coverage === "legacy") {
+    toast("Elegí el tipo de convocatoria y verificá la categoría de Títulos.");
+    $("#coverage").focus();
+    return;
+  }
   if (importBusy) {
     toast("Esperá a que termine la lectura de documentos.");
     return;
   }
   const result = score(record);
   if (record.mode === "quick" && record.quick.title === "pending") {
-    toast("Verificá el título o dejá la ficha en revisión hasta recibir una respuesta.");
+    toast("Elegí la categoría de Títulos o dejá la ficha en revisión.");
     $("#quick-title").focus();
+    return;
+  }
+  if (result.needsCriterion) {
+    toast($("#gate").textContent);
+    $("#detail-title").closest("details").open = true;
+    $("#detail-title").focus();
     return;
   }
   if (result.ambiguousCertificates) {
@@ -919,7 +1008,8 @@ function complete() {
   modal("Registrar revisión", "Confirmar revisión", [
     el("p", result.title
       ? "La ficha registrará " + fmt(result.total) + " puntos sobre 10 con los antecedentes validados."
-      : "La ficha registrará el requisito de título como no acreditado y quedará sin puntaje total."),
+      : "La ficha quedará sin puntaje total por falta de acreditación."),
+    ...(usesScale(record) && result.title ? [el("p", titleDescription(record))] : []),
     ...(record.mode === "detail" && record.files.some(file => file.scans || file.state === "Error de lectura" || file.total > 200)
       ? [el("p", "Algunas páginas requieren revisión manual. Consultá los originales antes de confirmar.")] : []),
     labeled("commission", "Revisé los documentos del legajo y confirmo esta valoración.", { type: "checkbox", required: "" })
@@ -1188,8 +1278,8 @@ function sample() {
       sample: true, name: "Caso de ejemplo", school: "Centro de Formación Profesional (ficticio)", region: "10",
       district: "Mercedes", course: "Prácticas de cocina", hours: "72 h"
     });
-    record.quick = { title: "valid", training: 0.5, course: 0.5, experience: 1 };
-    record.notes = "Verifiqué el profesorado afín en la pág. 4 y el postítulo en la pág. 7. Computé dos cursos de 40 módulos y 36 meses de trabajo en cocina. Dejé fuera un curso de 30 módulos.";
+    record.quick = { title: "profExp", training: 0.5, course: 0.5, experience: 1 };
+    record.notes = "Verifiqué el profesorado con experiencia en las págs. 4 y 5 y el postítulo en la pág. 7. Computé dos cursos de 40 módulos y 36 meses de trabajo en cocina. Dejé fuera un curso de 30 módulos.";
     const placeholder = records.findIndex(candidate => !hasContent(candidate));
     if (placeholder < 0) records.push(record);
     else records[placeholder] = record;
@@ -1254,18 +1344,19 @@ async function restore(file) {
 }
 
 function titleStatus(record, result) {
+  if (usesScale(record)) return result.title ? titleDescription(record) : result.needsCriterion ? "Por verificar" : titleLabels[selectedTitle(record)];
   if (result.title) return "Acreditado";
   if (record.mode === "quick") return titleLabels[record.quick.title];
   return record.reviewed ? "Sin acreditar" : "Por verificar";
 }
 
 function csv() {
-  const rows = [[...fields.map(key => labels[key]), ...rubric.map(group => group.name), "Total", "Estado", "Caso ficticio", "Observaciones", "Forma de carga", "Requisito de título"]];
+  const rows = [[...fields.map(key => labels[key]), ...rubric.map(group => group.name), "Total", "Estado", "Caso ficticio", "Observaciones", "Forma de carga", "Criterio de Títulos", "Tipo de convocatoria"]];
   for (const record of savedRecords()) {
     const result = score(record);
     rows.push([...fields.map(key => record[key]), ...rubric.map(group => fmt(result[group.id])),
       result.total === null ? "" : fmt(result.total), rowState(record, result), record.sample ? "Sí" : "", record.notes,
-      record.mode === "quick" ? "Carga rápida" : "Por constancia", titleStatus(record, result)]);
+      record.mode === "quick" ? "Carga rápida" : "Por constancia", titleStatus(record, result), record.coverage === "legacy" ? "Ficha anterior" : coverageNames[record.coverage]]);
   }
   const escape = value => {
     const cell = String(value).replace(/\r\n|\r/g, "\n");
@@ -1317,7 +1408,9 @@ function printRecord() {
   const detail = record.mode === "quick"
     ? [el("p", "Carga rápida · " + (record.reviewed ? "Revisión del legajo confirmada" : "Borrador para revisión"))]
     : [periods, el("h2", "Documentación revisada"), evidence.childElementCount ? evidence : el("p", "Sin antecedentes registrados.")];
-  $("#print-sheet").replaceChildren(header, subtitle, list, table, ...detail,
+  const criterion = record.coverage === "legacy" ? "Ficha anterior al acuerdo de la comisión"
+    : coverageNames[record.coverage] + " · " + titleStatus(record, result);
+  $("#print-sheet").replaceChildren(header, subtitle, list, table, el("p", criterion), ...detail,
     el("h2", "Observaciones"), el("p", record.notes || "—", { class: "print-notes" }), source, el("p", "Comisión evaluadora", { class: "sig" }));
   window.print();
 }
@@ -1382,6 +1475,7 @@ $("#details-form").addEventListener("input", event => {
   const previousCourse = record.course.trim();
   if (fields.includes(input.name)) record[input.name] = input.value;
   if (newCourse) {
+    if (previousCourse) record.detailTitle = "pending";
     if (previousCourse && hasQuick(record) && record.quick.title !== "pending") {
       record.quick.title = "pending";
       if (record.mode === "quick") toast("Cambiaste el espacio o cargo. Volvé a verificar el título y los demás rubros.");
@@ -1398,12 +1492,22 @@ $("#details-form").addEventListener("input", event => {
   invalidate(record);
   renderSummary();
 });
+$("#coverage").addEventListener("change", changeCoverage);
+$("#rubric").addEventListener("change", event => {
+  if (event.target.id !== "detail-title") return;
+  const record = current();
+  if (!usesScale(record) || !titleCriteria(record).includes(event.target.value)) return;
+  record.detailTitle = event.target.value;
+  invalidate(record);
+  renderSummary();
+  $("#rubric [data-group=title] .rubric-points").textContent = fmt(score(record).title) + " / 5";
+});
 $("#quick-scores").addEventListener("change", event => {
   const key = event.target.dataset.quick;
   const record = current();
   if (record.mode !== "quick" || !Object.hasOwn(quickValues, key)) return;
   const value = key === "title" ? event.target.value : Number(event.target.value);
-  if (!quickValues[key].includes(value)) return;
+  if (!(key === "title" ? titleCriteria(record) : quickValues[key]).includes(value)) return;
   record.quick[key] = value;
   invalidate(record);
   renderSummary();

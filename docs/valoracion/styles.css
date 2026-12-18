@@ -322,3 +322,31 @@ a.button { text-decoration: none; }
   #help-page p { margin-bottom: 5pt; }
   #help-page a { text-decoration: underline; }
 }
+
+.coverage-field { margin: 0 0 16px; }
+.quick-title-row { grid-template-columns: minmax(0,1fr); gap: 8px; }
+.quick-title-row select, #detail-title { font-size: .9rem; }
+#detail-title { margin: 6px 0 14px; }
+#gate { overflow-wrap: anywhere; }
+.guide-scoring { margin-top: 16px; }
+.scale-table { min-width: 0; width: 100%; margin: 12px 0 16px; table-layout: fixed; }
+.scale-table td, .scale-table th { padding: 9px 12px; white-space: normal; font-size: .94rem; line-height: 1.35; }
+.scale-table :is(th,td):last-child { text-align: right; font-variant-numeric: tabular-nums; font-weight: 700; width: 92px; }
+.scale-table tr:nth-child(even) { background: #f5f9fb; }
+.guide-scoring .guide-examples { grid-template-columns: repeat(3, minmax(0,1fr)); }
+#help-page .page-heading .button-row { flex-shrink: 1; }
+@media (max-width: 900px) {
+  .guide-scoring .guide-examples { grid-template-columns: minmax(0,1fr); }
+  #help-page .page-heading { align-items: flex-start; flex-direction: column; gap: 14px; }
+}
+@media (max-width: 560px) {
+  .scale-table :is(th,td) { padding: 7px 5px; font-size: .86rem; }
+  .scale-table :is(th,td):last-child { width: 65px; }
+}
+@media print {
+  #help-page .guide-scoring { break-before: page; margin-top: 0; }
+  #help-page .guide-scoring .guide-examples { grid-template-columns: repeat(3,minmax(0,1fr)); }
+  #help-page .scale-table { margin: 6pt 0 8pt; }
+  #help-page .scale-table :is(th,td) { padding: 4pt 5pt; font-size: 9.5pt; }
+  #help-page .guide-more li { font-size: 9pt; }
+}

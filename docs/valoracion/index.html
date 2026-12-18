@@ -6,9 +6,9 @@
   <meta name="referrer" content="no-referrer">
   <meta name="description" content="Herramienta de la comisión para valorar títulos y antecedentes con la grilla del Anexo VIII.">
   <title>Evaluador de títulos y antecedentes</title>
-  <link rel="stylesheet" href="./styles.css?v=20261217b">
+  <link rel="stylesheet" href="./styles.css?v=20261218a">
   <script defer src="./vendor/supabase-2.120.0.js"></script>
-  <script type="module" src="./app.mjs?v=20261217b"></script>
+  <script type="module" src="./app.mjs?v=20261218a"></script>
 </head>
 <body>
   <header class="site-header">
@@ -62,7 +62,7 @@
           <section class="panel" aria-labelledby="applicant-title">
             <div class="section-head">
               <span class="section-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="3"/><path d="M5 20v-2a5 5 0 0 1 5-5h4a5 5 0 0 1 5 5v2"/></svg></span>
-              <div><h2 id="applicant-title">Datos del aspirante</h2><p>Completá el nombre y el espacio o cargo. El resto es opcional.</p></div>
+              <div><h2 id="applicant-title">Datos del aspirante</h2><p>Completá el nombre y el espacio o cargo. Verificá el tipo de convocatoria.</p></div>
             </div>
             <form id="details-form" autocomplete="off">
               <div class="details-grid core-fields">
@@ -114,6 +114,16 @@
               <span class="section-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="16" rx="2"/><path d="M9 5V3h6v2M8 10h8m-8 4h8m-8 4h5"/></svg></span>
               <div><h2 id="rubric-title">Grilla de valoración</h2><p id="method-note"></p></div>
             </div>
+            <div class="field-block coverage-field">
+              <div class="field-caption"><label for="coverage">Tipo de convocatoria</label><span data-help-key="coverage" data-help-label="tipo de convocatoria"></span></div>
+              <select id="coverage">
+                <option value="legacy" disabled hidden>Ficha anterior · elegí una convocatoria</option>
+                <option value="subject" selected>Materia</option>
+                <option value="coord">Coordinación de Trayectorias</option>
+                <option value="instructor">Instructor de FP</option>
+              </select>
+            </div>
+            <p id="legacy-notice" class="gate" hidden>Esta ficha conserva la valoración anterior. Para aplicar el nuevo acuerdo, elegí la convocatoria y revisá Títulos.</p>
             <div class="mode-switch" role="group" aria-label="Forma de carga">
               <button type="button" data-action="mode" data-mode="quick" aria-pressed="true">Carga rápida</button>
               <button type="button" data-action="mode" data-mode="detail" aria-pressed="false">Por constancia</button>
@@ -195,6 +205,7 @@
           <p>Revisá los originales en Drive. Registrá el puntaje y explicá cómo lo calculaste.</p>
         </div>
         <div class="button-row">
+          <a class="button secondary" href="./Guia-Evaluador-EPS.docx?v=20261218a" download="Guia-Evaluador-EPS.docx">Descargar Word (.docx)</a>
           <button type="button" class="button secondary" data-action="print-guide">Imprimir guía / PDF</button>
           <a class="button primary" href="#evaluacion">Ir a la evaluación</a>
         </div>
@@ -206,27 +217,41 @@
             <ol class="guide-steps">
               <li><strong>Ingresá a la comisión</strong> con tu cuenta. En <b>Aspirantes</b>, buscá por nombre, DNI o sede. Abrí la ficha de la convocatoria que te asignaron o elegí <b>Nueva evaluación</b>.</li>
               <li><strong>Revisá cada archivo en Drive.</strong> Cotejá la inscripción, los títulos, las constancias y el proyecto. Podés guardar un enlace a la carpeta si te resulta útil. Los originales quedan en Drive.</li>
-              <li><strong>Identificá la postulación.</strong> Completá el nombre y el espacio, módulo o cargo. En <b>Otros datos de la ficha</b> podés consignar el DNI, la sede y los demás datos para identificarla e imprimirla.</li>
-              <li><strong>Elegí Carga rápida.</strong> Indicá si acreditó el título y seleccioná los puntos por rubro. En <b>Observaciones de la comisión</b>, explicá qué verificaste, qué computaste y qué quedó pendiente.</li>
+              <li><strong>Identificá la postulación.</strong> Completá el nombre y el espacio o cargo. En la grilla, elegí <b>Materia</b>, <b>Coordinación de Trayectorias</b> o <b>Instructor de FP</b>. En <b>Otros datos de la ficha</b> podés consignar el DNI, la sede y los demás datos para identificarla e imprimirla.</li>
+              <li><strong>Elegí Carga rápida.</strong> Seleccioná una sola categoría de Títulos y los puntos de los otros rubros. En <b>Observaciones de la comisión</b>, explicá qué verificaste, qué computaste y qué quedó pendiente.</li>
               <li><strong>Controlá el total.</strong> Si terminaste, elegí <b>Registrar revisión</b> y confirmá. Si falta verificar algo, dejá la ficha en revisión. Antes de salir, comprobá que los cambios estén guardados para el equipo.</li>
             </ol>
           </section>
           <section class="panel guide-panel" aria-labelledby="guide-example">
             <h2 id="guide-example">Ejemplo de carga rápida</h2>
-            <p>Revisaste el legajo de una aspirante a Prácticas de cocina. Elegí estos valores en la grilla.</p>
+            <p>Revisaste el legajo de una aspirante a una materia de cocina. Elegí estos valores en la grilla.</p>
             <dl class="example-score">
-              <div><dt>Título acreditado</dt><dd>5,00</dd></div>
+              <div><dt>Profesorado con experiencia</dt><dd>5,00</dd></div>
               <div><dt>Un postítulo pertinente</dt><dd>0,50</dd></div>
               <div><dt>Dos cursos específicos de 40 módulos</dt><dd>0,50</dd></div>
               <div><dt>36 meses de trabajo profesional afín</dt><dd>1,00</dd></div>
               <div><dt>Total de antecedentes</dt><dd>7,00 / 10</dd></div>
             </dl>
             <h3>Qué escribir en Observaciones</h3>
-            <blockquote>Verifiqué el profesorado afín en la pág. 4 y el postítulo en la pág. 7. Computé dos cursos de 40 módulos y 36 meses de trabajo en cocina. Dejé fuera un curso de 30 módulos.</blockquote>
+            <blockquote>Verifiqué el profesorado con experiencia en las págs. 4 y 5 y el postítulo en la pág. 7. Computé dos cursos de 40 módulos y 36 meses de trabajo en cocina. Dejé fuera un curso de 30 módulos.</blockquote>
             <p>Para practicar antes de ingresar a la comisión, elegí <b>Cargar ejemplo</b> en Evaluación. El caso es ficticio y queda en tu pestaña.</p>
           </section>
+        </div>
+        <div class="guide-grid guide-scoring">
+          <section class="panel guide-panel guide-rubric" aria-labelledby="guide-scale-title">
+            <h2 id="guide-scale-title">Títulos para materias y Coordinación</h2>
+            <p>Usá la escala acordada por la comisión. Elegí una sola categoría según lo que verificaste en el legajo. Los puntajes de Títulos no se acumulan.</p>
+            <table class="scale-table" aria-label="Escala acordada por la comisión">
+              <thead><tr><th scope="col">Categoría</th><th scope="col">Puntos</th></tr></thead>
+              <tbody id="guide-scale"></tbody>
+            </table>
+            <p><strong>Título habilitante.</strong> Verificá el título de técnico superior, universitario o secundario de la ETP con capacitación docente, o la habilitación por Nomenclador para el espacio o cargo.</p>
+            <p><strong>Con o sin experiencia.</strong> Elegí la opción según los antecedentes que revisaste. No se exige un mínimo automático para esta elección. Calculá los trienios de Experiencia laboral por separado.</p>
+            <p><strong>Estudiantes.</strong> Comprobá la regularidad y el porcentaje de materias aprobadas. Con el 60 % corresponde 1 punto y con el 75 % corresponden 2. Si no se acredita al menos el 50 %, dejá la ficha en revisión hasta que la comisión resuelva.</p>
+            <p><strong>Alcance del acuerdo.</strong> La escala orienta la valoración de antecedentes. Verificá por separado los requisitos de admisión y el perfil del cargo, especialmente en Coordinación. Para instructores de FP mantené el criterio propio de esa convocatoria.</p>
+          </section>
           <section class="panel guide-panel guide-rubric" aria-labelledby="guide-rubric-title">
-            <h2 id="guide-rubric-title">Cómo asignar los puntos del Anexo VIII</h2>
+            <h2 id="guide-rubric-title">Cómo puntuar los demás rubros del Anexo VIII</h2>
             <div id="guide-items" class="guide-examples"></div>
             <p class="guide-experience"><strong>Para la experiencia docente,</strong> revisá el nivel, la modalidad y la relación con el área de la convocatoria. Diferenciá los servicios en EPS, los de nivel superior y los de FP en cursos de nivel 3. Si evaluás Coordinación, consultá también los requisitos del perfil.</p>
           </section>
@@ -237,7 +262,7 @@
             <p>Distinguí lo que debe estar en el legajo de lo que cargás en la plataforma. Podés registrar la revisión sin adjuntar archivos ni copiar enlaces.</p>
             <ul class="guide-notes">
               <li><strong>DNI, planilla, firma, CV o autenticación.</strong> Son obligatorios en la inscripción. Si falta una copia en Drive, dejá constancia y cotejá con la SAD qué recibió en término. No deduzcas una exclusión automática. Consultá por escrito si cabe subsanar la omisión.</li>
-              <li><strong>Título excluyente.</strong> Si solo figura en el CV, elegí <b>Por verificar</b> y mantené el borrador. Usá <b>Sin acreditar</b> únicamente cuando la comisión lo confirme. En ambos casos el total queda sin puntaje.</li>
+              <li><strong>Acreditación de Títulos.</strong> Si el título o la regularidad solo figuran en el CV, elegí <b>Por verificar</b> y mantené el borrador. Usá <b>Sin acreditar</b> únicamente cuando la comisión lo confirme. En ambos casos el total queda sin puntaje.</li>
               <li><strong>Curso, postítulo o servicio sin respaldo.</strong> Omití ese mérito y valorá los restantes. Si la constancia también acredita un requisito del cargo, verificá el perfil antes de cerrar.</li>
               <li><strong>Proyecto ausente o sede distinta.</strong> Cotejá la inscripción con la SAD. Sin el proyecto correspondiente no podés aprobar esa etapa ni pasar a la defensa.</li>
             </ul>
@@ -245,7 +270,7 @@
           <section class="panel guide-panel" aria-labelledby="guide-coord">
             <h2 id="guide-coord">Si evaluás Coordinación de Trayectorias</h2>
             <ul class="guide-notes">
-              <li><strong>Verificá el título docente.</strong> Si presenta un título profesional con tramo pedagógico, confirmá que la combinación esté reconocida para esta función.</li>
+              <li><strong>Verificá el título docente exigido por el perfil.</strong> Si la admisión está en duda, dejá la ficha en revisión aunque hayas calculado el puntaje. Si presenta un título profesional con tramo pedagógico, confirmá que la combinación esté reconocida para esta función.</li>
               <li><strong>Comprobá la experiencia.</strong> El perfil admite docencia en primaria, secundaria o superior, tutorías, acompañamiento pedagógico o propuestas inclusivas dirigidas a sectores populares. Revisá también el trabajo en equipo y la capacidad de coordinación.</li>
               <li><strong>Distinguí perfil y puntaje.</strong> No se exige antigüedad mínima de tres años, haber coordinado antes ni un título en el sector productivo. Para sumar puntos, verificá la pertinencia y los períodos acreditados según el Anexo VIII.</li>
               <li><strong>Leé el Proyecto de Plan de Trabajo.</strong> Revisá cómo se propone acompañar las trayectorias, articular con las instituciones, elaborar y actualizar el plan individual, evaluar avances y favorecer el egreso.</li>
@@ -267,7 +292,8 @@
             <h2 id="guide-save">Cómo trabajar con otras fichas</h2>
             <ul class="guide-notes">
               <li><strong>Repetir convocatoria.</strong> Elegí <b>Otro aspirante de esta convocatoria</b> y escribí el nuevo nombre. Reutilizás sede, región, distrito, espacio o cargo y carga horaria. Verificá esos datos antes de continuar.</li>
-              <li><strong>Detallar constancias.</strong> En <b>Por constancia</b>, podés agregar cada antecedente a mano. Si te sirve, desplegá <b>Archivos y texto</b> para leer un PDF o usar <b>Leer escaneos</b>. Cotejá cada sugerencia con el original y confirmá los meses netos de cada ítem.</li>
+              <li><strong>Actualizar una ficha anterior.</strong> Si ves el aviso de valoración anterior, elegí el tipo de convocatoria, revisá Títulos y confirmá la valoración cuando corresponda.</li>
+              <li><strong>Detallar constancias.</strong> En <b>Por constancia</b>, elegí la categoría de Títulos y validá el respaldo. Podés cargar los antecedentes a mano. Si te sirve, desplegá <b>Archivos y texto</b> para leer un PDF o usar <b>Leer escaneos</b>. Cotejá cada sugerencia con el original y confirmá los meses netos de cada ítem.</li>
               <li><strong>Cambiar de forma de carga.</strong> Se conserva lo ingresado en cada una y se usa solo la seleccionada para calcular el total. Las observaciones son comunes. Revisalas si cambiás el método.</li>
               <li><strong>Consultar y corregir.</strong> Usá los signos de pregunta con el puntero, Tab o un toque. Para modificar una ficha ya registrada, elegí <b>Reabrir revisión</b>. Podés imprimirla o guardarla como PDF.</li>
               <li><strong>Guardar.</strong> En la comisión, los cambios se guardan automáticamente. Usá <b>Actualizar lista</b> para ver los del equipo. Si trabajás sin ingresar, exportá un respaldo desde <b>Aspirantes</b> antes de cerrar la pestaña. Cada integrante necesita permiso de acceso a Drive.</li>

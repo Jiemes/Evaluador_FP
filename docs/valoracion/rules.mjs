@@ -7,7 +7,31 @@ export const rubric = [
   { id: "experience", name: "Experiencia laboral", max: 3, text: "Experiencia docente en el nivel y modalidad requeridos, o en nivel superior y CFP en cursos de nivel 3 en la misma área, y experiencia profesional en el área. Se asigna 1 punto cada 36 meses completos por ítem." }
 ];
 
+// Criterio de la comisión para materias y Coordinación. Las dos categorías de
+// cuatro puntos se guardan por separado. La experiencia se declara manualmente.
+export const coverageNames = {
+  subject: "Materia", coord: "Coordinación de Trayectorias", instructor: "Instructor de FP",
+  legacy: "Ficha anterior · elegí una convocatoria"
+};
+export const usesScale = record => ["subject", "coord"].includes(record.coverage);
+export const titleScale = {
+  profExp: { points: 5, label: "Profesor universitario o de nivel superior con experiencia" },
+  prof: { points: 4, label: "Profesor universitario o de nivel superior sin experiencia" },
+  habExp: { points: 4, label: "Título habilitante con experiencia" },
+  hab: { points: 3, label: "Título habilitante sin experiencia" },
+  student75: { points: 2, label: "Estudiante regular con el 75 % o más de las materias aprobadas" },
+  student50: { points: 1, label: "Estudiante regular con el 50 % o más y menos del 75 % de las materias aprobadas" }
+};
+export const scaleKeys = ["pending", ...Object.keys(titleScale), "missing"];
+export const titleCriteria = record => usesScale(record) ? scaleKeys : ["pending", "valid", "missing"];
+export const selectedTitle = record => record.mode === "quick" ? record.quick.title : record.detailTitle;
+export function titlePoints(record, key) {
+  if (usesScale(record)) return Object.hasOwn(titleScale, key) ? titleScale[key].points : 0;
+  return key === "valid" ? 5 : 0;
+}
+
 export const types = {
+  academic: { name: "Título o constancia de estudiante regular", group: "title" },
   unknown: { name: "Sin clasificar", group: "" },
   degree: { name: "Profesorado, título universitario o de nivel superior", group: "title" },
   profession: { name: "Título profesional con capacitación docente", group: "title", teaching: true },
@@ -35,7 +59,7 @@ export const count = value => {
 
 // La carga rápida registra subtotales ya comprobados por quien revisó el legajo.
 export const quickValues = {
-  title: ["pending", "valid", "missing"],
+  title: ["pending", "valid", ...Object.keys(titleScale), "missing"],
   training: [0, 0.5, 1],
   course: [0, 0.25, 0.5, 0.75, 1],
   experience: [0, 1, 2, 3]
@@ -51,7 +75,7 @@ function cleanQuick(input) {
 export function blankRecord(mode = "detail") {
   return {
     id: id(), ...Object.fromEntries(fields.map(field => [field, ""])),
-    mode, quick: cleanQuick(),
+    mode, coverage: "subject", quick: cleanQuick(), detailTitle: "pending",
     docs: [], files: [], links: [], notes: "", teacherMonths: "", jobMonths: "",
     reviewed: false, sample: false, teacherSeal: null, jobSeal: null
   };
@@ -104,9 +128,9 @@ function reviewCertificates(docs) {
 export function score(record) {
   if (record.mode === "quick") {
     const { title, training, course, experience } = cleanQuick(record.quick);
-    const points = title === "valid" ? 5 : 0;
+    const points = titlePoints(record, title);
     return {
-      title: points, training, course, experience, pending: title === "pending" ? 1 : 0,
+      title: points, training, course, experience, pending: !points && title !== "missing" ? 1 : 0,
       incompleteExperience: false, ambiguousCertificates: false,
       total: points ? points + training + course + experience : null
     };
@@ -119,8 +143,13 @@ export function score(record) {
   const working = experienceReview(record, "job", active);
   const teacher = teaching.confirmed ? Math.floor(teaching.seal.months / 36) : 0;
   const job = working.confirmed ? Math.floor(working.seal.months / 36) : 0;
+  const proofs = byGroup("title");
+  const supported = proofs.some(doc => doc.type === "academic");
+  const detailPoints = titlePoints(record, record.detailTitle);
+  const needsCriterion = usesScale(record) && (record.detailTitle === "missing"
+    ? proofs.length > 0 : !detailPoints || !supported);
   const result = {
-    title: byGroup("title").length ? 5 : 0,
+    title: usesScale(record) ? (supported ? detailPoints : 0) : (proofs.some(doc => doc.type !== "academic") ? 5 : 0),
     training: Math.min(2, training.count) * 0.5,
     course: Math.min(4, course.count) * 0.25,
     experience: Math.min(3, teacher + job)
@@ -128,7 +157,7 @@ export function score(record) {
   const pending = record.docs.filter(doc => doc.state !== "excluded" && !isValid(doc)).length;
   const incompleteExperience = [teaching, working].some(review => review.pending);
   return {
-    ...result, pending, incompleteExperience, ambiguousCertificates: training.ambiguous || course.ambiguous, teacher, job,
+    ...result, pending: pending + Number(needsCriterion), needsCriterion, incompleteExperience, ambiguousCertificates: training.ambiguous || course.ambiguous, teacher, job,
     total: result.title ? Object.values(result).reduce((sum, points) => sum + points, 0) : null
   };
 }
@@ -226,7 +255,11 @@ export function cleanRecord(input) {
   result.id = typeof input.id === "string" && /^[a-zA-Z0-9-]{8,80}$/.test(input.id) ? input.id : result.id;
   // Las fichas anteriores a la carga rápida conservan el cómputo por constancia.
   result.mode = input.mode === "quick" ? "quick" : "detail";
+  // Abrir o sincronizar una ficha anterior nunca reinterpreta sus cinco puntos.
+  result.coverage = Object.hasOwn(coverageNames, input.coverage) ? input.coverage : "legacy";
+  result.detailTitle = usesScale(result) && scaleKeys.includes(input.detailTitle) ? input.detailTitle : "pending";
   result.quick = cleanQuick(input.quick);
+  if (!titleCriteria(result).includes(result.quick.title)) result.quick.title = "pending";
   const validQuick = rubric.every(({ id }) => result.quick[id] === input.quick?.[id]);
   if (result.mode === "quick" && !validQuick) result.quick.title = "pending";
   result.notes = text(input.notes, 1500);
@@ -245,13 +278,14 @@ export function cleanRecord(input) {
     const docId = typeof doc.id === "string" && /^[a-zA-Z0-9-]{8,80}$/.test(doc.id) && !docIds.has(doc.id) ? doc.id : id();
     docIds.add(docId);
     const legacyTechnical = needsTeachingForSecondary(doc);
+    const mismatched = types[doc.type]?.group === "title" && (usesScale(result) !== (doc.type === "academic"));
     return {
       id: docId, fileId: text(doc.fileId, 100), label: text(doc.label, 180), certificateRef: text(doc.certificateRef, 180), source: text(doc.source, 200),
       type: legacyTechnical ? "technical" : (Object.hasOwn(types, doc.type) ? doc.type : "unknown"),
-      state: legacyTechnical && doc.state !== "excluded" ? "pending" : (Object.hasOwn(statusLabels, doc.state) ? doc.state : "pending"),
+      state: (legacyTechnical || mismatched) && doc.state !== "excluded" ? "pending" : (Object.hasOwn(statusLabels, doc.state) ? doc.state : "pending"),
       modules: count(doc.modules) ? String(count(doc.modules)) : "",
       page: count(doc.page) || null, note: text(doc.note, 400),
-      verified: !legacyTechnical && doc.verified === true, teaching: doc.teaching === true, national: doc.national === true
+      verified: !legacyTechnical && !mismatched && doc.verified === true, teaching: doc.teaching === true, national: doc.national === true
     };
   });
   result.files = entries(input.files).slice(0, 500).filter(file => file && typeof file === "object").map(file => ({
