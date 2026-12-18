@@ -1,6 +1,7 @@
 export const help = {
   name: ["Ingresá el apellido y nombre tal como figuran en la inscripción.", "Pérez, Andrea."],
-  dni: ["Si cargás el DNI, copiá solo los números. Verificá la copia obligatoria en el legajo. Si falta en Drive, consultá a la SAD antes de resolver.","Si figura 12.345.678, escribí 12345678."],
+  dni: ["Copiá el número de documento sin puntos. Registrá aparte si la persona presentó el DNI.", "Si figura 12.345.678, escribí 12345678."],
+  identity: ["Cotejá el frente del DNI con el nombre y número del aspirante. Si confirmás que la copia falta, elegí No presentado. El total queda sin puntaje y se conservan los antecedentes.", "Si el número solo figura en la planilla, falta la copia. Un frente legible permite verificar el DNI sin exigir el dorso."],
   date: ["Indicá el día en que la comisión revisa el legajo.", "Para una revisión el 9 de diciembre de 2026, elegí 09/12/2026."],
   school: ["Identificá el establecimiento de la convocatoria.", "Centro de Formación Profesional N.º 403."],
   region: ["Ingresá el número de la región educativa del establecimiento.", "10."],

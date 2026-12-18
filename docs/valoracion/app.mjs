@@ -1,6 +1,7 @@
-import { coverageNames, selectedTitle, titleCriteria, titleScale, coordScale, usesScale, annex, blankRecord, cleanRecord, count, courseKey, driveLinks, experienceReview, fields, fingerprint, fmt, id, isValid, normalize, quickValues, rubric, score, statusLabels, suggest, types } from "./rules.mjs?v=20261218b";
-import { createHelp, help } from "./help.mjs?v=20261218b";
-import { connectWorkspace, SharedConflict } from "./shared-workspace.mjs?v=20261218b";
+import { coverageNames, selectedTitle, titleCriteria, titleScale, coordScale, usesScale, annex, blankRecord, cleanRecord, count, courseKey, driveLinks, experienceReview, fields, fingerprint, fmt, id, isValid, normalize, quickValues, rubric, score, statusLabels, suggest, types } from "./rules.mjs?v=20261218c";
+import { informeTabulados } from "./tabulados.mjs?v=20261218c";
+import { createHelp, help } from "./help.mjs?v=20261218c";
+import { connectWorkspace, SharedConflict } from "./shared-workspace.mjs?v=20261218c";
 
 const $ = selector => document.querySelector(selector);
 const token = "valoracion-fp-anexo-viii-v1";
@@ -566,6 +567,7 @@ function render() {
   for (const field of fields) form.elements[field].value = record[field];
   $("#notes").value = record.notes;
   $("#coverage").value = record.coverage;
+  $("#identity").value = record.identity;
   $("#legacy-notice").hidden = record.coverage !== "legacy";
   if (form.dataset.record !== record.id) {
     form.dataset.record = record.id;
@@ -586,17 +588,18 @@ function renderSummary() {
   $("#nav-count").textContent = savedRecords().length;
   $("[data-action=same-call]").hidden = record.sample || !record.name.trim() || !record.course.trim();
   $("[data-action=delete-current]").disabled = !hasContent(record);
-  $("#score-status").textContent = record.reviewed ? "Revisión registrada" : "En revisión";
+  $("#score-status").textContent = result.identityMissing ? "DNI no presentado" : record.reviewed ? "Revisión registrada" : "En revisión";
   $("#score-total").textContent = result.total === null ? "—" : fmt(result.total);
   $("#score-progress").style.width = ((result.total ?? 0) * 10) + "%";
   $("#score-items").replaceChildren(...rubric.map(group => {
     const line = el("div", null, { class: "score-line" });
-    line.append(el("span", group.name), el("span", fmt(result[group.id]) + " / " + group.max));
+    line.append(el("span", group.name), el("span", (result.identityMissing ? "—" : fmt(result[group.id])) + " / " + group.max));
     return line;
   }));
   const gate = $("#gate");
   gate.classList.toggle("ok", Boolean(result.title));
-  if (record.coverage === "legacy") gate.textContent = "Puntaje anterior conservado. Para aplicar el acuerdo, elegí el tipo de convocatoria y revisá Títulos.";
+  if (result.identityMissing) gate.textContent = "Sin puntaje por falta de copia del DNI. Se conservan los antecedentes cargados.";
+  else if (record.coverage === "legacy") gate.textContent = "Puntaje anterior conservado. Para aplicar el acuerdo, elegí el tipo de convocatoria y revisá Títulos.";
   else if (usesScale(record)) {
     if (result.title) gate.textContent = titleDescription(record) + (result.pending || result.incompleteExperience || result.ambiguousCertificates ? ". Revisá los demás antecedentes." : "");
     else if (result.needsCriterion && record.detailTitle === "missing") gate.textContent = "Hay una constancia académica validada. Revisá la categoría o la constancia.";
@@ -773,7 +776,7 @@ function renderRubric() {
     const heading = el("summary");
     const caption = el("span", null, { class: "field-caption rubric-label" });
     caption.append(el("span", group.name), createHelp(group.id === "title" ? titleHelp(record) : group.id, group.name));
-    heading.append(caption, el("span", fmt(result[group.id]) + " / " + group.max, { class: "rubric-points" }));
+    heading.append(caption, el("span", (result.identityMissing ? "—" : fmt(result[group.id])) + " / " + group.max, { class: "rubric-points" }));
     const body = el("div", null, { class: "rubric-body" });
     if (scaled) {
       body.append(el("p", titleHint(record) + " Validá el respaldo de una sola categoría.", { id: "detail-title-hint" }),
@@ -847,6 +850,7 @@ function updateExperienceButton(target, record) {
 }
 
 function rowState(record, result) {
+  if (result.identityMissing) return record.reviewed ? "DNI no presentado" : "En revisión · falta DNI";
   if (record.reviewed) return result.title ? "Revisión registrada" : "Título sin acreditar";
   return result.pending || result.incompleteExperience || result.ambiguousCertificates ? "Por revisar" : "En revisión";
 }
@@ -856,6 +860,7 @@ function renderList() {
   const query = normalize($("#search").value).trim();
   const saved = savedRecords();
   $("[data-action=delete-all]").disabled = !saved.length;
+  $("[data-action=tabulados]").disabled = !saved.length;
   const items = saved.filter(record => !query || normalize([record.name, record.dni, record.course, record.school, record.district].join(" ")).includes(query));
   rows.replaceChildren();
   if (!items.length) {
@@ -984,6 +989,19 @@ function complete() {
     $("#details-form").elements[record.name.trim() ? "course" : "name"].focus();
     return;
   }
+  if (record.identity === "missing") {
+    if (importBusy) return toast("Esperá a que termine la lectura de documentos.");
+    modal("Registrar sin puntaje", "Confirmar revisión", [
+      el("p", "La ficha quedará sin puntaje por falta de copia del DNI. Se conservarán los antecedentes."),
+      labeled("commission", "Revisé el legajo y confirmo que falta el DNI.", { type: "checkbox", required: "" })
+    ], () => {
+      record.reviewed = true;
+      store();
+      renderSummary();
+      toast("Revisión registrada sin puntaje.");
+    });
+    return;
+  }
   if (record.coverage === "legacy") {
     toast("Elegí el tipo de convocatoria y verificá la categoría de Títulos.");
     $("#coverage").focus();
@@ -1022,9 +1040,11 @@ function complete() {
     ...(usesScale(record) && result.title ? [el("p", titleDescription(record))] : []),
     ...(record.mode === "detail" && record.files.some(file => file.scans || file.state === "Error de lectura" || file.total > 200)
       ? [el("p", "Algunas páginas requieren revisión manual. Consultá los originales antes de confirmar.")] : []),
-    labeled("commission", "Revisé los documentos del legajo y confirmo esta valoración.", { type: "checkbox", required: "" })
+    labeled("commission", "Verifiqué el nombre y el número en el DNI, revisé el legajo y confirmo esta valoración.", { type: "checkbox", required: "" })
   ], () => {
     record.reviewed = true;
+    record.identity = "verified";
+    $("#identity").value = record.identity;
     store();
     renderSummary();
     toast("Revisión registrada.");
@@ -1354,17 +1374,25 @@ async function restore(file) {
 }
 
 function titleStatus(record, result) {
+  if (result.identityMissing) return "Sin valoración por falta de DNI";
   if (usesScale(record)) return result.title ? titleDescription(record) : result.needsCriterion ? "Por verificar" : titleLabels[selectedTitle(record)];
   if (result.title) return "Acreditado";
   if (record.mode === "quick") return titleLabels[record.quick.title];
   return record.reviewed ? "Sin acreditar" : "Por verificar";
 }
 
+function tabulados() {
+  const all = savedRecords();
+  if (!all.length) return toast("Todavía no hay evaluaciones cargadas.");
+  const report = informeTabulados(all, score, rowState, titleStatus);
+  download("Tabulados-EPS.docx", report, "application/vnd.openxmlformats-officedocument.wordprocessingml.document");
+}
+
 function csv() {
   const rows = [[...fields.map(key => labels[key]), ...rubric.map(group => group.name), "Total", "Estado", "Caso ficticio", "Observaciones", "Forma de carga", "Criterio de Títulos", "Tipo de convocatoria"]];
   for (const record of savedRecords()) {
     const result = score(record);
-    rows.push([...fields.map(key => record[key]), ...rubric.map(group => fmt(result[group.id])),
+    rows.push([...fields.map(key => record[key]), ...rubric.map(group => (result.identityMissing ? "—" : fmt(result[group.id]))),
       result.total === null ? "" : fmt(result.total), rowState(record, result), record.sample ? "Sí" : "", record.notes,
       record.mode === "quick" ? "Carga rápida" : "Por constancia", titleStatus(record, result), record.coverage === "legacy" ? "Ficha anterior" : coverageNames[record.coverage]]);
   }
@@ -1399,11 +1427,11 @@ function printRecord() {
   const body = el("tbody");
   for (const group of rubric) {
     const row = el("tr");
-    row.append(el("td", group.name), el("td", group.max), el("td", fmt(result[group.id])));
+    row.append(el("td", group.name), el("td", group.max), el("td", (result.identityMissing ? "—" : fmt(result[group.id]))));
     body.append(row);
   }
   const total = el("tr");
-  total.append(el("td", "Total"), el("td", 10), el("td", result.total === null ? "Título · " + titleStatus(record, result) : fmt(result.total)));
+  total.append(el("td", "Total"), el("td", 10), el("td", result.identityMissing ? "Sin puntaje por falta de DNI" : result.total === null ? "Título · " + titleStatus(record, result) : fmt(result.total)));
   body.append(total);
   table.append(head, body);
   const evidence = el("ul");
@@ -1429,7 +1457,7 @@ window.addEventListener("afterprint", () => $("#print-sheet").replaceChildren())
 
 const actions = {
   mode: switchMode, "same-call": sameCall, "print-guide": () => window.print(),
-  demo: sample, new: newRecord, links: linksDialog, paste: pasteDialog, backup, csv, print: printRecord, complete,
+  demo: sample, new: newRecord, links: linksDialog, paste: pasteDialog, backup, csv, tabulados, print: printRecord, complete,
   "delete-current": () => confirmDelete(false),
   "delete-all": () => confirmDelete(true),
   files: () => { if (!importBusy) $("#file-input").click(); },
@@ -1480,7 +1508,12 @@ $("#details-form").addEventListener("submit", event => event.preventDefault());
 $("#details-form").addEventListener("input", event => {
   const input = event.target;
   const record = current();
+  if (input.id === "identity") return;
   if (input.name === "dni") input.value = input.value.replace(/\D/g, "").slice(0, 10);
+  if (["name", "dni"].includes(input.name) && record.identity === "verified" && record[input.name] !== input.value) {
+    record.identity = "pending";
+    $("#identity").value = "pending";
+  }
   const newCourse = input.name === "course" && courseKey(record.course) !== courseKey(input.value);
   const previousCourse = record.course.trim();
   if (fields.includes(input.name)) record[input.name] = input.value;
@@ -1502,6 +1535,12 @@ $("#details-form").addEventListener("input", event => {
   invalidate(record);
   renderSummary();
 });
+$("#identity").addEventListener("change", event => {
+  const record = current();
+  record.identity = event.target.value;
+  invalidate(record);
+  render();
+});
 $("#coverage").addEventListener("change", changeCoverage);
 $("#rubric").addEventListener("change", event => {
   if (event.target.id !== "detail-title") return;
@@ -1510,7 +1549,7 @@ $("#rubric").addEventListener("change", event => {
   record.detailTitle = event.target.value;
   invalidate(record);
   renderSummary();
-  $("#rubric [data-group=title] .rubric-points").textContent = fmt(score(record).title) + " / 5";
+  $("#rubric [data-group=title] .rubric-points").textContent = (record.identity === "missing" ? "—" : fmt(score(record).title)) + " / 5";
 });
 $("#quick-scores").addEventListener("change", event => {
   const key = event.target.dataset.quick;
@@ -1543,7 +1582,7 @@ $("#rubric").addEventListener("input", event => {
   invalidate(record);
   updateExperienceButton(target, record);
   const result = score(record);
-  $("#rubric [data-group=experience] .rubric-points").textContent = fmt(result.experience) + " / 3";
+  $("#rubric [data-group=experience] .rubric-points").textContent = (result.identityMissing ? "—" : fmt(result.experience)) + " / 3";
   renderSummary();
 });
 $("#rubric").addEventListener("change", event => {

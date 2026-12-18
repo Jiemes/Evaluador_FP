@@ -6,9 +6,9 @@
   <meta name="referrer" content="no-referrer">
   <meta name="description" content="Herramienta de la comisión para valorar títulos y antecedentes con la grilla del Anexo VIII.">
   <title>Evaluador de títulos y antecedentes</title>
-  <link rel="stylesheet" href="./styles.css?v=20261218b">
+  <link rel="stylesheet" href="./styles.css?v=20261218c">
   <script defer src="./vendor/supabase-2.120.0.js"></script>
-  <script type="module" src="./app.mjs?v=20261218b"></script>
+  <script type="module" src="./app.mjs?v=20261218c"></script>
 </head>
 <body>
   <header class="site-header">
@@ -74,6 +74,14 @@
                 <div class="field-caption"><label for="detail-course">Espacio curricular, módulo o cargo</label><span data-help-key="courseName" data-help-label="Espacio curricular, módulo o cargo"></span></div>
                 <input id="detail-course" name="course" maxlength="160" placeholder="Ej. Coordinación de Trayectorias">
               </div>
+              </div>
+              <div class="field-block identity-field">
+                <div class="field-caption"><label for="identity">DNI en el legajo</label><span data-help-key="identity" data-help-label="DNI en el legajo"></span></div>
+                <select id="identity">
+                  <option value="pending">Por verificar</option>
+                  <option value="verified">Presentado · nombre y número legibles</option>
+                  <option value="missing">No presentado · sin puntaje</option>
+                </select>
               </div>
               <details id="extra-fields" class="extra-fields">
                 <summary>Otros datos de la ficha <small>Opcionales</small></summary>
@@ -179,8 +187,11 @@
 
     <div id="applicants" hidden>
       <div class="page-heading">
-        <div><p class="eyebrow"><span></span> Comisión evaluadora</p><h1>Aspirantes</h1><p>Buscá al aspirante antes de crear una ficha para la misma convocatoria.</p></div>
-        <button class="button primary" type="button" data-action="new">+ Nueva evaluación</button>
+        <div><p class="eyebrow"><span></span> Comisión evaluadora</p><h1>Aspirantes</h1><p>El Word incluye todas las fichas, aun si filtrás la lista. Se organiza por ciudad, EPS y cargo.</p></div>
+        <div class="button-row list-primary">
+          <button class="button secondary" type="button" data-action="tabulados" disabled>Descargar todos en Word</button>
+          <button class="button primary" type="button" data-action="new">+ Nueva evaluación</button>
+        </div>
       </div>
       <section class="panel">
         <div class="list-toolbar">
@@ -206,7 +217,7 @@
           <p>Revisá los originales en Drive. Registrá el puntaje y explicá cómo lo calculaste.</p>
         </div>
         <div class="button-row">
-          <a class="button secondary" href="./Guia-Evaluador-EPS.docx?v=20261218b" download="Guia-Evaluador-EPS.docx">Descargar Word (.docx)</a>
+          <a class="button secondary" href="./Guia-Evaluador-EPS.docx?v=20261218c" download="Guia-Evaluador-EPS.docx">Descargar Word (.docx)</a>
           <button type="button" class="button secondary" data-action="print-guide">Imprimir guía / PDF</button>
           <a class="button primary" href="#evaluacion">Ir a la evaluación</a>
         </div>
@@ -271,7 +282,8 @@
             <h2 id="guide-missing">Qué hacer si falta documentación</h2>
             <p>Distinguí lo que debe estar en el legajo de lo que cargás en la plataforma. Podés registrar la revisión sin adjuntar archivos ni copiar enlaces.</p>
             <ul class="guide-notes">
-              <li><strong>DNI, planilla, firma, CV o autenticación.</strong> Son obligatorios en la inscripción. Si falta una copia en Drive, dejá constancia y cotejá con la SAD qué recibió en término. No deduzcas una exclusión automática. Consultá por escrito si cabe subsanar la omisión.</li>
+              <li><strong>DNI en el legajo.</strong> Verificá la copia. Alcanza el frente legible con nombre y número. Si se confirma que falta, elegí <b>No presentado</b> y registrá la revisión sin puntaje. Anotar el número en la planilla no reemplaza la copia. Si hay dudas, consultá a la SAD antes de decidir.</li>
+              <li><strong>Planilla, firma, CV o autenticación.</strong> Son obligatorios en la inscripción. Si falta una copia en Drive, dejá constancia y cotejá con la SAD qué recibió en término. No deduzcas una exclusión automática. Consultá por escrito si cabe subsanar la omisión.</li>
               <li><strong>Acreditación de Títulos.</strong> Si el título o la regularidad solo figuran en el CV, elegí <b>Por verificar</b> y mantené el borrador. Usá <b>Sin acreditar</b> únicamente cuando la comisión lo confirme. En ambos casos el total queda sin puntaje.</li>
               <li><strong>Curso, postítulo o servicio sin respaldo.</strong> Omití ese mérito y valorá los restantes. Si la constancia también acredita un requisito del cargo, verificá el perfil antes de cerrar.</li>
               <li><strong>Proyecto ausente o sede distinta.</strong> Cotejá la inscripción con la SAD. Sin el proyecto correspondiente no podés aprobar esa etapa ni pasar a la defensa.</li>
@@ -301,6 +313,7 @@
           <section class="panel guide-panel" aria-labelledby="guide-save">
             <h2 id="guide-save">Cómo trabajar con otras fichas</h2>
             <ul class="guide-notes">
+              <li><strong>Descargar las fichas juntas.</strong> En Aspirantes, elegí <b>Descargar todos en Word</b>. El archivo incluye las fichas registradas, en revisión y sin puntaje, agrupadas por ciudad, EPS y cargo. Guardalo en un lugar de acceso restringido.</li>
               <li><strong>Repetir convocatoria.</strong> Elegí <b>Otro aspirante de esta convocatoria</b> y escribí el nuevo nombre. Reutilizás sede, región, distrito, espacio o cargo y carga horaria. Verificá esos datos antes de continuar.</li>
               <li><strong>Actualizar una ficha anterior.</strong> Si ves el aviso de valoración anterior o queda un título por verificar, comprobá la convocatoria y la instancia. Revisá Títulos antes de confirmar la valoración.</li>
               <li><strong>Detallar constancias.</strong> En <b>Por constancia</b>, elegí la categoría de Títulos y validá el respaldo. Podés cargar los antecedentes a mano. Si te sirve, desplegá <b>Archivos y texto</b> para leer un PDF o usar <b>Leer escaneos</b>. Cotejá cada sugerencia con el original y confirmá los meses netos de cada ítem.</li>

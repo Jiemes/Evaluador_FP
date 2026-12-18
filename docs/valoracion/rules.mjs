@@ -92,7 +92,7 @@ function cleanQuick(input) {
 export function blankRecord(mode = "detail") {
   return {
     id: id(), ...Object.fromEntries(fields.map(field => [field, ""])),
-    mode, coverage: "subject", quick: cleanQuick(), detailTitle: "pending",
+    mode, identity: "pending", coverage: "subject", quick: cleanQuick(), detailTitle: "pending",
     docs: [], files: [], links: [], notes: "", teacherMonths: "", jobMonths: "",
     reviewed: false, sample: false, teacherSeal: null, jobSeal: null
   };
@@ -143,6 +143,11 @@ function reviewCertificates(docs) {
 }
 
 export function score(record) {
+  // La falta confirmada del DNI suspende la valoración sin eliminar antecedentes.
+  if (record.identity === "missing") {
+    return { title: 0, training: 0, course: 0, experience: 0, total: null, pending: 0,
+      identityMissing: true, incompleteExperience: false, ambiguousCertificates: false };
+  }
   if (record.mode === "quick") {
     const { title, training, course, experience } = cleanQuick(record.quick);
     const points = titlePoints(record, title);
@@ -272,6 +277,7 @@ export function cleanRecord(input) {
   result.id = typeof input.id === "string" && /^[a-zA-Z0-9-]{8,80}$/.test(input.id) ? input.id : result.id;
   // Las fichas anteriores a la carga rápida conservan el cómputo por constancia.
   result.mode = input.mode === "quick" ? "quick" : "detail";
+  result.identity = ["verified", "missing"].includes(input.identity) ? input.identity : "pending";
   // Abrir o sincronizar una ficha anterior nunca reinterpreta sus cinco puntos.
   result.coverage = Object.hasOwn(coverageNames, input.coverage) ? input.coverage : "legacy";
   result.detailTitle = usesScale(result) && titleCriteria(result).includes(input.detailTitle) ? input.detailTitle : "pending";
